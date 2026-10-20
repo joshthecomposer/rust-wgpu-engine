@@ -560,7 +560,7 @@
           "hold_frame": null,
           "interrupt_frame": null,
           "reset_on_change": false,
-          "do_root_motion": false,
+          "do_root_motion": true,
           "projectile_frame": null,
           "damage_volume": null
         },

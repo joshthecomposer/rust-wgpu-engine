@@ -469,7 +469,7 @@
       "pickup_range": null
     },
     {
-      "entity_type": "ik_guy",
+      "entity_type": "YRobot",
       "faction": "Player",
       "position": [
         7.6030593,

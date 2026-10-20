@@ -154,9 +154,9 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
 
         let local_delta = animator.root_motion_state.frame_root_delta;
 
-        if local_delta != Vec3::ZERO {
+        if animator.root_motion_state.active_source.is_some() {
             let trans = em.transforms.get_mut(id).unwrap();
-            let world_delta = trans.rotation * local_delta;
+            let world_delta = trans.rotation * (trans.scale * local_delta);
 
             let vx = world_delta.x / dt;
             let vz = world_delta.z / dt;

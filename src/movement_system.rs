@@ -34,8 +34,12 @@ pub fn update(
         };
 
         if lc.allow_trans {
-            // During knockback, ignore locomotion steering so hit reaction can play out.
-            if !em.knockbacks.contains(e) {
+            let root_motion_active = em.animators.get(e).map_or(false, |animator| {
+                animator.root_motion_state.active_source.is_some()
+            });
+
+            // During knockback or active root motion, ignore locomotion translation.
+            if !em.knockbacks.contains(e) && !root_motion_active {
                 let linvel = resolve_translation(intent_dir, speed, current_vel);
                 cmds.set_linvel(e, ImpulseKind::Locomotion, linvel);
             }

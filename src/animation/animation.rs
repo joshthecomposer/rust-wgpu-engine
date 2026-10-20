@@ -79,6 +79,7 @@ impl Animation {
         parent_transform: Mat4,
         global_inverse_transform: Mat4,
         root_motion_source: Option<AnimationType>,
+        root_motion_loops_crossed: u32,
         root_motion_state: &mut RootMotionState,
     ) {
         let delta = self.current_time % self.duration;
@@ -89,7 +90,11 @@ impl Animation {
             root_motion_state.use_source(root_motion_source.clone());
 
             if root_motion_source.is_some() {
-                root_motion_state.sample_root(local_position);
+                root_motion_state.sample_root(
+                    local_position,
+                    self.root_loop_displacement(skeleton),
+                    root_motion_loops_crossed,
+                );
                 local_position.x = 0.0;
                 local_position.z = 0.0;
             }
@@ -110,6 +115,7 @@ impl Animation {
                 global_transform,
                 global_inverse_transform,
                 root_motion_source.clone(),
+                root_motion_loops_crossed,
                 root_motion_state,
             );
         }
@@ -127,6 +133,8 @@ impl Animation {
         blend_factor: f32,
         current_key: AnimationType,
         next_key: AnimationType,
+        current_loops_crossed: u32,
+        next_loops_crossed: u32,
         root_motion_state: &mut RootMotionState,
     ) {
         let delta1 = self.current_time % self.duration;
@@ -152,10 +160,18 @@ impl Animation {
 
             match source {
                 Some(src) if src == next_key => {
-                    root_motion_state.sample_root(pos2);
+                    root_motion_state.sample_root(
+                        pos2,
+                        other_animation.root_loop_displacement(skeleton),
+                        next_loops_crossed,
+                    );
                 }
                 Some(src) if src == current_key => {
-                    root_motion_state.sample_root(pos1);
+                    root_motion_state.sample_root(
+                        pos1,
+                        self.root_loop_displacement(skeleton),
+                        current_loops_crossed,
+                    );
                 }
                 _ => {}
             }
@@ -185,9 +201,25 @@ impl Animation {
                 blend_factor,
                 current_key.clone(),
                 next_key.clone(),
+                current_loops_crossed,
+                next_loops_crossed,
                 root_motion_state,
             );
         }
+    }
+
+    fn root_loop_displacement(&self, skeleton: &Bone) -> Vec3 {
+        let Some(track) = self.bone_transforms.get(skeleton.id) else {
+            return Vec3::ZERO;
+        };
+        let Some(first) = track.positions.first() else {
+            return Vec3::ZERO;
+        };
+        let Some(last) = track.positions.last() else {
+            return Vec3::ZERO;
+        };
+
+        *last - *first
     }
 
     fn get_bone_local_transform(&self, skeleton: &Bone, delta: f32) -> (Vec3, Quat, Vec3) {
@@ -269,6 +301,28 @@ impl Animation {
         None
     }
 
+    fn advance_time(&mut self, dt: f32) -> u32 {
+        if self.duration <= ANIMATION_EPSILON {
+            self.current_time = 0.0;
+            return 0;
+        }
+
+        self.current_time += dt;
+
+        if self.looping {
+            let loops_crossed = (self.current_time / self.duration).floor() as u32;
+            if loops_crossed > 0 {
+                self.current_time = self.current_time.rem_euclid(self.duration);
+            }
+            loops_crossed
+        } else {
+            if self.current_time >= self.duration {
+                self.current_time = self.duration - ANIMATION_EPSILON;
+            }
+            0
+        }
+    }
+
     pub fn update_single(
         &mut self,
         skellington: &mut Bone,
@@ -282,16 +336,7 @@ impl Animation {
             }
         }
 
-        self.current_time += dt;
-
-        if self.current_time > self.duration {
-            if self.looping {
-                self.current_time = 0.0;
-                root_motion_state.reset_tracking();
-            } else {
-                self.current_time = self.duration - ANIMATION_EPSILON;
-            }
-        }
+        let loops_crossed = self.advance_time(dt);
 
         let skip = self.lod_skip;
 
@@ -314,6 +359,7 @@ impl Animation {
             Mat4::IDENTITY,
             Mat4::IDENTITY,
             root_motion_source,
+            loops_crossed,
             root_motion_state,
         );
     }
@@ -334,25 +380,8 @@ impl Animation {
             }
         }
 
-        self.current_time += dt;
-
-        if self.current_time > self.duration {
-            if self.looping {
-                self.current_time = 0.0;
-            } else {
-                self.current_time = self.duration - ANIMATION_EPSILON;
-            }
-        }
-
-        other_animation.current_time += dt;
-
-        if other_animation.current_time > other_animation.duration {
-            if other_animation.looping {
-                other_animation.current_time = 0.0;
-            } else {
-                other_animation.current_time = other_animation.duration - ANIMATION_EPSILON;
-            }
-        }
+        let current_loops_crossed = self.advance_time(dt);
+        let next_loops_crossed = other_animation.advance_time(dt);
 
         let skip = self.lod_skip;
 
@@ -372,6 +401,8 @@ impl Animation {
             blend_factor,
             current_key,
             next_key,
+            current_loops_crossed,
+            next_loops_crossed,
             root_motion_state,
         );
     }
@@ -413,3 +444,20 @@ pub fn get_time_fraction(times: &[f32], dt: f32) -> (u32, f32) {
 //
 //    (segment as u32, frac)
 //}
+
+#[cfg(test)]
+mod tests {
+    use super::Animation;
+
+    #[test]
+    fn looping_time_preserves_remainder_and_reports_wrap() {
+        let mut animation = Animation::default();
+        animation.duration = 0.7;
+        animation.current_time = 0.69;
+
+        let loops_crossed = animation.advance_time(0.02);
+
+        assert_eq!(loops_crossed, 1);
+        assert!((animation.current_time - 0.01).abs() < 0.00001);
+    }
+}

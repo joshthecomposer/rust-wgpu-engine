@@ -172,13 +172,48 @@ impl RootMotionState {
         }
     }
 
-    pub fn sample_root(&mut self, authored_root_pos: Vec3) {
+    pub fn sample_root(
+        &mut self,
+        authored_root_pos: Vec3,
+        loop_displacement: Vec3,
+        loops_crossed: u32,
+    ) {
         if let Some(last) = self.last_root_pos {
-            let mut delta = authored_root_pos - last;
+            // Root tracks restart at their authored first position when a clip
+            // loops. Add one full clip displacement per crossed loop so the
+            // sampled position remains continuous across that wrap.
+            let unwrapped_root_pos = authored_root_pos + loop_displacement * loops_crossed as f32;
+            let mut delta = unwrapped_root_pos - last;
             delta.y = 0.0;
             self.frame_root_delta += delta;
         }
 
         self.last_root_pos = Some(authored_root_pos);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RootMotionState;
+    use glam::Vec3;
+
+    #[test]
+    fn root_motion_delta_stays_continuous_across_loop() {
+        let mut state = RootMotionState {
+            root_bone: "root".to_string(),
+            last_root_pos: None,
+            frame_root_delta: Vec3::ZERO,
+            active_source: None,
+        };
+        let cycle_displacement = Vec3::new(0.0, 0.0, 10.0);
+
+        state.sample_root(Vec3::ZERO, cycle_displacement, 0);
+        state.begin_frame();
+        state.sample_root(Vec3::new(0.0, 2.0, 9.0), cycle_displacement, 0);
+        assert_eq!(state.frame_root_delta, Vec3::new(0.0, 0.0, 9.0));
+
+        state.begin_frame();
+        state.sample_root(Vec3::new(0.0, 3.0, 1.0), cycle_displacement, 1);
+        assert_eq!(state.frame_root_delta, Vec3::new(0.0, 0.0, 2.0));
     }
 }
