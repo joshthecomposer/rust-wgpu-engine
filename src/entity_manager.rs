@@ -1579,35 +1579,6 @@ impl EntityManager {
             .collect::<Vec<usize>>()
     }
 
-    /// check if there are any weapons nearby the player
-    pub fn has_nearby_weapon(&self) -> bool {
-        let player_id = match self.factions.iter().find(|e| *e.value() == "Player") {
-            Some(entry) => entry.key(),
-            None => return false,
-        };
-
-        let pickup_range = self.pickup_ranges.get(player_id).copied().unwrap_or(3.0);
-
-        let player_pos = match self.transforms.get(player_id) {
-            Some(t) => t.position,
-            None => return false,
-        };
-
-        let orphaned_weapons = self.get_all_orphaned_weapon_ids();
-
-        for weapon_id in orphaned_weapons {
-            if let Some(weapon_trans) = self.transforms.get(weapon_id) {
-                let distance = (weapon_trans.position - player_pos).length();
-
-                if distance <= pickup_range {
-                    return true;
-                }
-            }
-        }
-
-        false
-    }
-
     /// try to pick up a nearby weapon for the player
     pub fn try_pickup_weapon(&mut self, ps: &mut crate::physics::PhysicsState) -> bool {
         let player_id = match self.factions.iter().find(|e| *e.value() == "Player") {
