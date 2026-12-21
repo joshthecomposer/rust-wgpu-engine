@@ -127,6 +127,10 @@ impl ApplicationHandler for App {
                     if let Some(game) = self.game.borrow_mut().as_mut() {
                         let now = self.start.elapsed_secs();
                         game.tick(now);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if game.should_quit {
+                            event_loop.exit();
+                        }
                     }
                 }
             }
