@@ -29,6 +29,19 @@ pub fn combat_state_machine(
         return;
     };
 
+    let intent = LocoIntent::build_loco_intent(input);
+    let layered =
+        animator.running_strike.active && animator.next_animation == AnimationType::OSBasic1;
+    if layered {
+        animator.running_strike.moving = !intent.is_zero();
+        cmds.loco.push(crate::command_buffer::LocoCmd {
+            target: player_id,
+            intent,
+            allow_trans: true,
+            allow_rot: true,
+            space: LocoSpace::Camera,
+        });
+    }
     let Some(anim) = animator.get_next_animation() else {
         eprintln!("Anim not found!");
         return;
@@ -37,7 +50,6 @@ pub fn combat_state_machine(
     let anim_name = animator.next_animation;
 
     let action = ctrl.queued_action;
-    let intent = LocoIntent::build_loco_intent(input);
 
     ctrl.combat_time += dt;
 
@@ -63,7 +75,7 @@ pub fn combat_state_machine(
         }
     }
 
-    if try_reset_to_loco(player_id, weap_id, anim, ctrl, cmds) {
+    if try_reset_to_loco(player_id, weap_id, anim, ctrl, cmds) || layered {
         return;
     } else {
         if anim_name == AnimationType::Spin2Win {

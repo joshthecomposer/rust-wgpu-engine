@@ -54,6 +54,8 @@ pub struct AnimationPropHelper {
     #[serde(default)]
     pub do_root_motion: bool,
     #[serde(default)]
+    pub do_upper_body_blend: bool,
+    #[serde(default)]
     pub projectile_frame: Option<u32>,
     pub damage_volume: Option<DamageVolumeHelper>,
 }

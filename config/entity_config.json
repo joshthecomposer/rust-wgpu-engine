@@ -1058,6 +1058,7 @@
           "interrupt_frame": 16,
           "reset_on_change": true,
           "do_root_motion": true,
+          "do_upper_body_blend": false,
           "projectile_frame": null,
           "damage_volume": null
         },

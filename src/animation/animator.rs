@@ -12,6 +12,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct Animator {
+    pub running_strike: super::running_strike::RunningStrike,
     pub current_animation: AnimationType,
     pub next_animation: AnimationType,
     pub animations: HashMap<AnimationType, Animation>,
@@ -23,6 +24,7 @@ pub struct Animator {
 impl Animator {
     pub fn new() -> Self {
         Self {
+            running_strike: Default::default(),
             current_animation: AnimationType::Idle,
             next_animation: AnimationType::Idle,
             animations: HashMap::new(),
@@ -89,6 +91,9 @@ impl Animator {
 
     pub fn update(&mut self, skellington: &mut Bone, dt: f32) {
         self.root_motion_state.begin_frame();
+        if self.update_running_strike(skellington, dt) {
+            return;
+        }
 
         if self.current_animation == AnimationType::Death {
             if let Some(anim) = self.animations.get(&AnimationType::Death) {
@@ -119,6 +124,7 @@ impl Animator {
                     curr_key,
                     next_key,
                     &mut self.root_motion_state,
+                    None,
                 );
             }
         } else if let Some(current) = self.animations.get_mut(&curr_key) {

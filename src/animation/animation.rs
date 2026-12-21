@@ -34,6 +34,7 @@ pub struct Animation {
     pub interrupt_frame: Option<u32>,
     pub reset_on_change: bool,
     pub do_root_motion: bool,
+    pub do_upper_body_blend: bool,
     pub projectile_frame: Option<u32>,
 }
 
@@ -61,6 +62,7 @@ impl Animation {
             interrupt_frame: None,
             reset_on_change: true,
             do_root_motion: false,
+            do_upper_body_blend: false,
             projectile_frame: None,
         }
     }
@@ -136,6 +138,7 @@ impl Animation {
         current_loops_crossed: u32,
         next_loops_crossed: u32,
         root_motion_state: &mut RootMotionState,
+        mask: Option<&[f32]>,
     ) {
         let delta1 = self.current_time % self.duration;
         let delta2 = other_animation.current_time % other_animation.duration;
@@ -143,12 +146,13 @@ impl Animation {
         let (pos1, rot1, scale1) = self.get_bone_local_transform(skeleton, delta1);
         let (pos2, rot2, scale2) = other_animation.get_bone_local_transform(skeleton, delta2);
 
-        let mut final_pos = pos1.lerp(pos2, blend_factor);
-        let final_rot = rot1.slerp(rot2, blend_factor);
-        let final_scale = scale1.lerp(scale2, blend_factor);
+        let weight = mask.map_or(blend_factor, |weights| blend_factor * weights[skeleton.id]);
+        let mut final_pos = pos1.lerp(pos2, weight);
+        let final_rot = rot1.slerp(rot2, weight);
+        let final_scale = scale1.lerp(scale2, weight);
 
         if skeleton.name == root_motion_state.root_bone {
-            let source = if other_animation.do_root_motion {
+            let source = if mask.is_none() && other_animation.do_root_motion {
                 Some(next_key.clone())
             } else if self.do_root_motion {
                 Some(current_key.clone())
@@ -178,8 +182,10 @@ impl Animation {
 
             // Important: even though root motion is sampled from one source clip,
             // the rendered blended root position should still have planar motion removed.
-            final_pos.x = 0.0;
-            final_pos.z = 0.0;
+            if mask.is_none() || self.do_root_motion {
+                final_pos.x = 0.0;
+                final_pos.z = 0.0;
+            }
         }
 
         let local_transform =
@@ -204,6 +210,7 @@ impl Animation {
                 current_loops_crossed,
                 next_loops_crossed,
                 root_motion_state,
+                mask,
             );
         }
     }
@@ -373,6 +380,7 @@ impl Animation {
         current_key: AnimationType,
         next_key: AnimationType,
         root_motion_state: &mut RootMotionState,
+        mask: Option<&[f32]>,
     ) {
         if let Some(hold_frame) = self.hold_frame {
             if self.current_segment.get() == hold_frame && self.do_hold {
@@ -404,6 +412,7 @@ impl Animation {
             current_loops_crossed,
             next_loops_crossed,
             root_motion_state,
+            mask,
         );
     }
 }

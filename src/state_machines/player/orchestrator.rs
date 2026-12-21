@@ -1,7 +1,9 @@
 use crate::{
-    command_buffer::{CommandBuffer, PartCmd, PartKind, SoundCmd, SoundKind},
+    command_buffer::{
+        CommandBuffer, LocoCmd, LocoIntent, LocoSpace, PartCmd, PartKind, SoundCmd, SoundKind,
+    },
     entity_manager::EntityManager,
-    enums_types::{AnimationType, BufferedAction, ControlState, LifeState, SoundType},
+    enums_types::{AnimationType, BufferedAction, CombatState, ControlState, LifeState, SoundType},
     input::InputState,
     state_machines::player::{
         combat::combat_state_machine,
@@ -29,6 +31,13 @@ pub fn player_state_orchestrator(
     };
 
     let anim_name = animator.next_animation;
+    if input.just_pressed(KeyCode::F8) && animator.running_strike_configured() {
+        animator.running_strike.disabled = !animator.running_strike.disabled;
+        println!(
+            "Layered running strike enabled: {}",
+            !animator.running_strike.disabled
+        );
+    }
 
     let Some(ctrl) = em.player_controllers.get_mut(player_id) else {
         return;
@@ -133,6 +142,35 @@ pub fn player_state_orchestrator(
                 gs,
                 pos,
             );
+            // A fresh attack can arrive while the previous swing is fading out.
+            if ctrl.control_state == ControlState::Combat {
+                animator.cancel_running_strike();
+            }
+            if ctrl.combat_state == Some(CombatState::Basic)
+                && em
+                    .entity_types
+                    .get(player_id)
+                    .is_some_and(|s| s == "Peasant1")
+                && weap_id.is_some_and(|id| {
+                    em.entity_types.get(id).is_some_and(|s| s == "OrcSword")
+                        && em
+                            .weapon_helper
+                            .get(id)
+                            .and_then(|h| h.basic_chain.first())
+                            .is_some_and(|clip| clip == "OSBasic1")
+                })
+            {
+                let intent = LocoIntent::build_loco_intent(input);
+                if !intent.is_zero() && animator.start_running_strike(skellington) {
+                    cmds.loco.push(LocoCmd {
+                        target: player_id,
+                        intent,
+                        allow_trans: true,
+                        allow_rot: true,
+                        space: LocoSpace::Camera,
+                    });
+                }
+            }
         }
         ControlState::Combat => {
             if let Some(weap_id) = weap_id {
