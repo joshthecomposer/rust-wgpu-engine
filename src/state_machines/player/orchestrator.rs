@@ -1,6 +1,7 @@
 use crate::{
     command_buffer::{
-        CommandBuffer, LocoCmd, LocoIntent, LocoSpace, PartCmd, PartKind, SoundCmd, SoundKind,
+        AnimOp, CommandBuffer, LocoCmd, LocoIntent, LocoSpace, PartCmd, PartKind, SoundCmd,
+        SoundKind,
     },
     entity_manager::EntityManager,
     enums_types::{AnimationType, BufferedAction, CombatState, ControlState, LifeState, SoundType},
@@ -31,10 +32,21 @@ pub fn player_state_orchestrator(
     };
 
     let anim_name = animator.next_animation;
-    if input.just_pressed(KeyCode::F8) && animator.running_strike_configured() {
+    let weap_id = em.active_items.get(player_id).and_then(|w| w.right_hand);
+    let layered_clip = weap_id
+        .and_then(|id| em.weapon_helper.get(id))
+        .filter(|_| {
+            em.entity_types
+                .get(player_id)
+                .is_some_and(|s| s == "Peasant1")
+        })
+        .and_then(|weapon| weapon.layered_basic());
+    if layered_clip.is_none() {
+        animator.cancel_running_strike();
+    } else if input.just_pressed(KeyCode::F8) {
         animator.running_strike.disabled = !animator.running_strike.disabled;
         println!(
-            "Layered running strike enabled: {}",
+            "Upper-body layer enabled: {}",
             !animator.running_strike.disabled
         );
     }
@@ -42,8 +54,6 @@ pub fn player_state_orchestrator(
     let Some(ctrl) = em.player_controllers.get_mut(player_id) else {
         return;
     };
-
-    let weap_id = em.active_items.get(player_id).and_then(|w| w.right_hand);
 
     if let Some(buffered_action) = input.collect_combat_input() {
         let weapon_abilities = weap_id.and_then(|id| em.weapon_abilities.get(id));
@@ -125,6 +135,10 @@ pub fn player_state_orchestrator(
     let trans = em.transforms.get(player_id).unwrap();
     let pos = trans.position;
 
+    let first_command = cmds.anim.len();
+    let intent = LocoIntent::build_loco_intent(input);
+    let continuing =
+        ctrl.control_state == ControlState::Combat && animator.playing_running_strike();
     match ctrl.control_state {
         ControlState::Player => {
             let weapon_abilities = weap_id.and_then(|id| em.weapon_abilities.get_mut(id));
@@ -142,35 +156,6 @@ pub fn player_state_orchestrator(
                 gs,
                 pos,
             );
-            // A fresh attack can arrive while the previous swing is fading out.
-            if ctrl.control_state == ControlState::Combat {
-                animator.cancel_running_strike();
-            }
-            if ctrl.combat_state == Some(CombatState::Basic)
-                && em
-                    .entity_types
-                    .get(player_id)
-                    .is_some_and(|s| s == "Peasant1")
-                && weap_id.is_some_and(|id| {
-                    em.entity_types.get(id).is_some_and(|s| s == "OrcSword")
-                        && em
-                            .weapon_helper
-                            .get(id)
-                            .and_then(|h| h.basic_chain.first())
-                            .is_some_and(|clip| clip == "OSBasic1")
-                })
-            {
-                let intent = LocoIntent::build_loco_intent(input);
-                if !intent.is_zero() && animator.start_running_strike(skellington) {
-                    cmds.loco.push(LocoCmd {
-                        target: player_id,
-                        intent,
-                        allow_trans: true,
-                        allow_rot: true,
-                        space: LocoSpace::Camera,
-                    });
-                }
-            }
         }
         ControlState::Combat => {
             if let Some(weap_id) = weap_id {
@@ -192,6 +177,39 @@ pub fn player_state_orchestrator(
             }
         }
         _ => (),
+    }
+
+    // Both locomotion and buffered combat can request a basic. The animation
+    // system rotates the weapon chain only after this player update.
+    if ctrl.combat_state != Some(CombatState::Basic)
+        || !cmds.anim[first_command..].iter().any(|cmd| {
+            cmd.target == player_id
+                && matches!(&cmd.op, AnimOp::SetAnimFromString(action) if action == "basic")
+        })
+    {
+        return;
+    }
+    let Some(clip) = layered_clip else {
+        return;
+    };
+    if !continuing {
+        animator.cancel_running_strike();
+        if intent.is_zero() {
+            return;
+        }
+    }
+    if animator.start_running_strike(skellington, clip) {
+        animator.running_strike.moving = !intent.is_zero();
+        // Combat already emitted movement for a continuing swing.
+        if !continuing {
+            cmds.loco.push(LocoCmd {
+                target: player_id,
+                intent,
+                allow_trans: true,
+                allow_rot: true,
+                space: LocoSpace::Camera,
+            });
+        }
     }
 }
 

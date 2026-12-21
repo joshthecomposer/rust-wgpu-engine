@@ -1,12 +1,13 @@
 use super::{animator::Animator, skellington::Bone};
 use crate::{enums_types::AnimationType, util::data_structure::HashMapGetPairMut};
 use std::collections::HashMap;
-use AnimationType::{Idle, OSBasic1, Run};
+use AnimationType::{Idle, Run};
 
 #[derive(Clone, Debug, Default)]
 pub struct RunningStrike {
     pub disabled: bool,
-    pub active: bool,
+    // Retain the last swing during the fade back to locomotion.
+    swing: Option<AnimationType>,
     pub moving: bool,
     weight: f32,
     mask: Vec<f32>,
@@ -26,20 +27,20 @@ fn resolve_mask(bone: &Bone, inherited: f32, config: &HashMap<String, f32>, mask
 
 impl Animator {
     pub fn cancel_running_strike(&mut self) {
-        self.running_strike.active = false;
+        self.running_strike.swing = None;
         self.running_strike.weight = 0.0;
     }
 
-    pub fn running_strike_configured(&self) -> bool {
-        self.animations
-            .get(&OSBasic1)
-            .is_some_and(|a| a.do_upper_body_blend)
+    pub fn playing_running_strike(&self) -> bool {
+        self.running_strike.swing == Some(self.next_animation)
     }
 
-    pub fn start_running_strike(&mut self, skeleton: &Bone) -> bool {
-        if !self.running_strike_configured()
+    pub fn start_running_strike(&mut self, skeleton: &Bone, clip: AnimationType) -> bool {
+        if matches!(clip, Run | Idle)
             || self.running_strike.disabled
-            || ![Run, Idle].iter().all(|k| self.animations.contains_key(k))
+            || ![Run, Idle, clip]
+                .iter()
+                .all(|k| self.animations.contains_key(k))
         {
             return false;
         }
@@ -52,7 +53,7 @@ impl Animator {
                 .resize(self.animations[&Run].current_pose.len(), 0.0);
             resolve_mask(skeleton, 0.0, &config, &mut layer.mask);
         }
-        layer.active = true;
+        layer.swing = Some(clip);
         layer.moving = true;
         true
     }
@@ -61,12 +62,12 @@ impl Animator {
     // combined pose from the locomotion clip, just like a normal crossfade.
     pub(super) fn update_running_strike(&mut self, skeleton: &mut Bone, dt: f32) -> bool {
         let layer = &mut self.running_strike;
-        if !layer.active {
+        let Some(clip) = layer.swing else {
             return false;
-        }
+        };
         let step = dt / self.blend_time.max(0.0001);
         let base = match self.next_animation {
-            OSBasic1 => {
+            target if target == clip => {
                 layer.weight = (layer.weight + step).min(1.0);
                 if layer.moving {
                     Run
@@ -79,25 +80,25 @@ impl Animator {
                 self.next_animation
             }
             _ => {
-                // Combos, dodges and forced reactions resume full-body playback.
+                // Unmasked swings, dodges and forced reactions resume full-body playback.
                 self.cancel_running_strike();
                 return false;
             }
         };
         self.current_animation = base;
         self.blend_factor = 0.0;
-        if layer.weight == 0.0 && self.next_animation != OSBasic1 {
-            layer.active = false;
+        if layer.weight == 0.0 && self.next_animation != clip {
+            self.cancel_running_strike();
             return false;
         }
-        let (lower, swing) = self.animations.get_pair_mut(&base, &OSBasic1).unwrap();
+        let (lower, swing) = self.animations.get_pair_mut(&base, &clip).unwrap();
         lower.update_blended(
             skeleton,
             swing,
             layer.weight,
             dt,
             base,
-            OSBasic1,
+            clip,
             &mut self.root_motion_state,
             Some(&layer.mask),
         );
@@ -109,65 +110,95 @@ impl Animator {
 mod tests {
     use super::*;
     use crate::wgpu_backend::data_loader::import_bone_data;
+    use AnimationType::{OSBasic1, OSBasic2, OSBasic3};
 
     #[test]
-    fn combat_tracks_movement_only_for_the_layered_opener() {
+    fn combat_tracks_movement_only_for_opted_in_weapons() {
         use crate::{
-            command_buffer::CommandBuffer,
-            enums_types::{CombatState, ControlState, PlayerController},
+            command_buffer::{AnimOp, CommandBuffer},
+            enums_types::{BufferedAction, CombatState, ControlState, PlayerController},
             input::InputState,
             state_machines::player::combat::combat_state_machine,
+            util::constants::BASIC,
         };
         use winit::keyboard::KeyCode;
 
         let (mut rig, mut animator, _, _) =
             import_bone_data("resources/models/animated/Peasant1/mesh.txt", false, None);
         animator.set_current_animation(Run);
-        animator
-            .animations
-            .get_mut(&OSBasic1)
-            .unwrap()
-            .interrupt_frame = Some(16);
-        assert!(!animator.start_running_strike(&rig));
-        animator
-            .animations
-            .get_mut(&OSBasic1)
-            .unwrap()
-            .do_upper_body_blend = true;
+        let map: crate::config::weapon_anim_map::WeaponAnimMapHelper =
+            serde_json::from_str(include_str!("../../config/weapon_anim_map.json")).unwrap();
+        let mut axe = map.weapon_types["DoubleAxe"].clone();
+        let mut sword = map.weapon_types["OrcSword"].clone();
+        // Exercise both paths independently of the current gameplay settings.
+        axe.do_upper_body_blend = true;
+        sword.do_upper_body_blend = false;
         let mut ctrl = PlayerController::default();
         ctrl.control_state = ControlState::Combat;
         ctrl.combat_state = Some(CombatState::Basic);
         let mut input = InputState::new();
         let dt = 1.0 / 60.0;
-        assert!(animator.start_running_strike(&rig));
-        animator.set_next_animation(OSBasic1);
-        for moving in [true, false, true] {
-            input.keys_current.clear();
-            if moving {
-                input.keys_current.insert(KeyCode::KeyW);
+        for clip in [OSBasic1, OSBasic2, OSBasic3] {
+            assert_eq!(axe.layered_basic(), Some(clip));
+            assert_eq!(sword.layered_basic(), None);
+            axe.basic_chain.rotate_left(1);
+            sword.basic_chain.rotate_left(1);
+            let attack = animator.animations.get_mut(&clip).unwrap();
+            attack.interrupt_frame = Some(if clip == OSBasic1 { 16 } else { 17 });
+            attack.do_root_motion = true;
+            assert!(animator.start_running_strike(&rig, clip));
+            animator.set_next_animation(clip);
+            let mut transitioned = false;
+            for frame in 0..120 {
+                let moving = frame != 1;
+                input.keys_current.clear();
+                if moving {
+                    input.keys_current.insert(KeyCode::KeyW);
+                }
+                let mut cmds = CommandBuffer::default();
+                let ready = animator.get_next_animation().unwrap().can_interrupt();
+                if ready && clip != OSBasic3 {
+                    ctrl.queued_action = Some(BufferedAction {
+                        action: BASIC,
+                        ttl: 0.21,
+                    });
+                }
+                combat_state_machine(
+                    &mut ctrl,
+                    &mut cmds,
+                    1,
+                    2,
+                    &mut Default::default(),
+                    &Default::default(),
+                    &input,
+                    &mut animator,
+                    dt,
+                );
+                assert_eq!(cmds.loco.len(), 1);
+                assert!(cmds.loco[0].allow_trans);
+                assert_eq!(!cmds.loco[0].intent.is_zero(), moving);
+                if ready {
+                    if clip == OSBasic3 {
+                        assert!(matches!(cmds.anim[0].op, AnimOp::SetNextAnimation(Run)));
+                    } else {
+                        assert!(
+                            matches!(&cmds.anim[0].op, AnimOp::SetAnimFromString(s) if s == "basic")
+                        );
+                    }
+                    transitioned = true;
+                    break;
+                }
+                animator.update(&mut rig, dt);
+                assert_eq!(animator.current_animation, if moving { Run } else { Idle });
+                assert_eq!(animator.next_animation, clip);
+                assert!(animator.playing_running_strike());
+                assert!(animator.root_motion_state.active_source.is_none());
             }
-            let mut cmds = CommandBuffer::default();
-            combat_state_machine(
-                &mut ctrl,
-                &mut cmds,
-                1,
-                2,
-                &mut Default::default(),
-                &Default::default(),
-                &input,
-                &mut animator,
-                dt,
-            );
-            assert_eq!(cmds.loco.len(), 1);
-            assert!(cmds.loco[0].allow_trans);
-            assert_eq!(!cmds.loco[0].intent.is_zero(), moving);
-            animator.update(&mut rig, dt);
-            assert_eq!(animator.current_animation, if moving { Run } else { Idle });
-            assert_eq!(animator.next_animation, OSBasic1);
+            assert!(transitioned);
         }
-        animator.set_next_animation(AnimationType::OSBasic2);
+        animator.set_next_animation(Run);
         animator.update(&mut rig, dt);
-        assert!(!animator.running_strike.active);
+        assert_eq!(animator.running_strike.swing, Some(OSBasic3));
     }
 
     #[test]
@@ -183,7 +214,6 @@ mod tests {
         animator.animations.get_mut(&Run).unwrap().reset_on_change = false;
         let attack = animator.animations.get_mut(&OSBasic1).unwrap();
         attack.do_root_motion = true;
-        attack.do_upper_body_blend = true;
         attack.reset_on_change = true;
         let dt = 1.0 / 60.0;
         animator.update(&mut rig, 0.12);
@@ -192,9 +222,9 @@ mod tests {
         let mut legs = rig.clone();
         let mut body = rig.clone();
         full.running_strike.disabled = true;
-        assert!(!full.start_running_strike(&body));
+        assert!(!full.start_running_strike(&body, OSBasic1));
         full.set_next_animation(OSBasic1);
-        assert!(animator.start_running_strike(&rig));
+        assert!(animator.start_running_strike(&rig, OSBasic1));
         animator.set_next_animation(OSBasic1);
         let anchor = anchor.unwrap();
         let parent = animator.animations[&Run]
@@ -238,7 +268,7 @@ mod tests {
             animator.update(&mut rig, dt);
             run.update(&mut legs, dt);
         }
-        assert!(!animator.running_strike.active);
+        assert!(animator.running_strike.swing.is_none());
         assert_eq!(
             animator.animations[&Run].current_time,
             run.animations[&Run].current_time

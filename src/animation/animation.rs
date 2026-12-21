@@ -34,7 +34,6 @@ pub struct Animation {
     pub interrupt_frame: Option<u32>,
     pub reset_on_change: bool,
     pub do_root_motion: bool,
-    pub do_upper_body_blend: bool,
     pub projectile_frame: Option<u32>,
 }
 
@@ -62,7 +61,6 @@ impl Animation {
             interrupt_frame: None,
             reset_on_change: true,
             do_root_motion: false,
-            do_upper_body_blend: false,
             projectile_frame: None,
         }
     }

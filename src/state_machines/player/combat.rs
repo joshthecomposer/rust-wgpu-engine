@@ -30,8 +30,7 @@ pub fn combat_state_machine(
     };
 
     let intent = LocoIntent::build_loco_intent(input);
-    let layered =
-        animator.running_strike.active && animator.next_animation == AnimationType::OSBasic1;
+    let layered = animator.playing_running_strike();
     if layered {
         animator.running_strike.moving = !intent.is_zero();
         cmds.loco.push(crate::command_buffer::LocoCmd {

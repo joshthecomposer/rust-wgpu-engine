@@ -726,7 +726,6 @@ impl EntityManager {
                     anim.interrupt_frame = prop.interrupt_frame;
                     anim.reset_on_change = prop.reset_on_change;
                     anim.do_root_motion = prop.do_root_motion;
-                    anim.do_upper_body_blend = prop.do_upper_body_blend;
                     anim.projectile_frame = prop.projectile_frame;
                 }
 
@@ -1918,7 +1917,6 @@ impl EntityManager {
                                 interrupt_frame: None,
                                 reset_on_change: true,
                                 do_root_motion: false,
-                                do_upper_body_blend: false,
                                 projectile_frame: None,
                                 damage_volume: None,
                             }),
