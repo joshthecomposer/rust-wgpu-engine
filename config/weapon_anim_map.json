@@ -17,6 +17,7 @@
     },
     "Dagger": {
       "do_upper_body_blend": true,
+      "allow_air_attacks": true,
       "basic_chain": ["OSBasic1", "OSBasic2", "OSBasic3"],
       "dash": "Roll",
       "block": "Block"

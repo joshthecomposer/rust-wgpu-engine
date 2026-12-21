@@ -16,6 +16,8 @@ impl Config for WeaponAnimMapHelper {}
 pub struct WeaponActionsHelper {
     #[serde(default)]
     pub do_upper_body_blend: bool,
+    #[serde(default)]
+    pub allow_air_attacks: bool,
     pub basic_chain: Vec<String>,
     #[serde(skip)]
     pub basic_chain_default: Vec<String>,

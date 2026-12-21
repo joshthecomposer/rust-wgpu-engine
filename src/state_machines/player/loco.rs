@@ -85,59 +85,80 @@ pub fn locomotion_state_machine(
 
                 check_new_loco(intent, input, ctrl, cmds, player_id, animator);
             }
-            LocoState::Jumping => {
-                let jump_anim = animator.animations.get(&AnimationType::Jump).unwrap();
-
-                if jump_anim.current_segment.get() >= 5 && !ctrl.jump_command_issued {
-                    cmds.jump(player_id);
-                    cmds.loco.push(LocoCmd {
-                        target: player_id,
-                        intent,
-                        allow_trans: true,
-                        allow_rot: true,
-                        space: LocoSpace::Camera,
-                    });
-                    ctrl.jump_command_issued = true;
-                }
-
-                if gs.just_left {
-                    loco_transition(player_id, ctrl, cmds, LocoState::Airborne, intent, animator);
-                    ctrl.jump_command_issued = false;
+            LocoState::Jumping | LocoState::Airborne => {
+                let base = update_jump(ctrl, cmds, player_id, intent, animator, dt, gs, pos);
+                if matches!(base, AnimationType::Idle | AnimationType::Run) {
+                    loco_transition(player_id, ctrl, cmds, ctrl.loco_state, intent, animator);
+                } else if animator.next_animation != base {
+                    cmds.next_anim(player_id, base, None);
                 }
             }
-            LocoState::Airborne => {
-                ctrl.loco_time += dt;
-
-                cmds.loco.push(LocoCmd {
-                    target: player_id,
-                    intent,
-                    allow_trans: false,
-                    allow_rot: true,
-                    space: LocoSpace::Camera,
-                });
-
-                let jump_anim = animator.animations.get(&AnimationType::Jump).unwrap();
-
-                if gs.just_landed || (gs.is_grounded && ctrl.loco_time >= 0.4) {
-                    loco_transition(player_id, ctrl, cmds, LocoState::Running, intent, animator);
-                    cmds.particles.push(PartCmd {
-                        name: "DesertLand".to_string(),
-                        direction: vec3(0.0, 1.0, 0.0),
-                        kind: PartKind::WorldOrigin(pos),
-                    });
-                    cmds.sound3d(SoundType::Land, pos);
-                    break 'a;
-                }
-
-                if jump_anim.current_segment.get() >= 15
-                    && animator.next_animation != AnimationType::Freefall
-                {
-                    cmds.next_anim(player_id, AnimationType::Freefall, None);
-                    break 'a;
-                }
-            }
-            _ => println!("this shouldn't have happened dog"),
         }
+    }
+}
+
+// Advance physics and landing effects once, even when combat owns the target clip.
+pub(super) fn update_jump(
+    ctrl: &mut PlayerController,
+    cmds: &mut CommandBuffer,
+    player_id: usize,
+    intent: LocoIntent,
+    animator: &Animator,
+    dt: f32,
+    gs: &GroundedState,
+    pos: Vec3,
+) -> AnimationType {
+    let segment = animator.animations[&AnimationType::Jump]
+        .current_segment
+        .get();
+    if ctrl.loco_state == LocoState::Jumping {
+        if segment >= 5 && !ctrl.jump_command_issued {
+            cmds.jump(player_id);
+            cmds.loco.push(LocoCmd {
+                target: player_id,
+                intent,
+                allow_trans: true,
+                allow_rot: true,
+                space: LocoSpace::Camera,
+            });
+            ctrl.jump_command_issued = true;
+        }
+        if gs.just_left {
+            ctrl.loco_state = LocoState::Airborne;
+            ctrl.loco_time = 0.0;
+            ctrl.jump_command_issued = false;
+        }
+        return AnimationType::Jump;
+    }
+
+    ctrl.loco_time += dt;
+    let landed = gs.just_landed || (gs.is_grounded && ctrl.loco_time >= 0.4);
+    if landed {
+        ctrl.loco_time = 0.0;
+        ctrl.loco_state = if intent.is_zero() {
+            LocoState::Idle
+        } else {
+            LocoState::Running
+        };
+        cmds.particles.push(PartCmd {
+            name: "DesertLand".to_string(),
+            direction: vec3(0.0, 1.0, 0.0),
+            kind: PartKind::WorldOrigin(pos),
+        });
+        cmds.sound3d(SoundType::Land, pos);
+        return anim_for_loco_state(&ctrl.loco_state);
+    }
+    cmds.loco.push(LocoCmd {
+        target: player_id,
+        intent,
+        allow_trans: false,
+        allow_rot: true,
+        space: LocoSpace::Camera,
+    });
+    if segment >= 15 {
+        AnimationType::Freefall
+    } else {
+        AnimationType::Jump
     }
 }
 
@@ -251,7 +272,7 @@ pub fn ability_to_state(ability: u32) -> CombatState {
     }
 }
 
-fn transition_to_combat(
+pub(super) fn transition_to_combat(
     player_id: usize, // id
     ctrl: &mut PlayerController,
     cmds: &mut CommandBuffer,

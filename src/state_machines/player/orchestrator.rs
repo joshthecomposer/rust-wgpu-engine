@@ -4,11 +4,13 @@ use crate::{
         SoundKind,
     },
     entity_manager::EntityManager,
-    enums_types::{AnimationType, BufferedAction, CombatState, ControlState, LifeState, SoundType},
+    enums_types::{
+        AnimationType, BufferedAction, CombatState, ControlState, LifeState, LocoState, SoundType,
+    },
     input::InputState,
     state_machines::player::{
         combat::combat_state_machine,
-        loco::{ability_is_ready, locomotion_state_machine},
+        loco::{ability_is_ready, locomotion_state_machine, transition_to_combat, update_jump},
     },
     util::constants::{BASIC, DEFENSIVE, EVADE, SKILL1, SKILL2, ULTIMATE},
 };
@@ -42,12 +44,12 @@ pub fn player_state_orchestrator(
         })
         .and_then(|weapon| weapon.layered_basic());
     if layered_clip.is_none() {
-        animator.cancel_running_strike();
+        animator.cancel_upper_body_layer();
     } else if input.just_pressed(KeyCode::F8) {
-        animator.running_strike.disabled = !animator.running_strike.disabled;
+        animator.upper_body_layer.disabled = !animator.upper_body_layer.disabled;
         println!(
             "Upper-body layer enabled: {}",
-            !animator.running_strike.disabled
+            !animator.upper_body_layer.disabled
         );
     }
 
@@ -137,9 +139,70 @@ pub fn player_state_orchestrator(
 
     let first_command = cmds.anim.len();
     let intent = LocoIntent::build_loco_intent(input);
+    let air_enabled = layered_clip.is_some_and(|clip| animator.animations.contains_key(&clip))
+        && !animator.upper_body_layer.disabled
+        && weap_id
+            .and_then(|id| em.weapon_helper.get(id))
+            .is_some_and(|w| w.allow_air_attacks)
+        && [AnimationType::Jump, AnimationType::Freefall]
+            .iter()
+            .all(|k| animator.animations.contains_key(k));
     let continuing =
-        ctrl.control_state == ControlState::Combat && animator.playing_running_strike();
+        ctrl.control_state == ControlState::Combat && animator.playing_upper_body_layer();
+    let in_jump = matches!(ctrl.loco_state, LocoState::Jumping | LocoState::Airborne);
+    let attack_in_air = ctrl.control_state == ControlState::Player
+        && in_jump
+        && air_enabled
+        && input.left_mouse_just_pressed();
+    let jump_with_attack = !in_jump
+        && air_enabled
+        && gs.is_grounded
+        && input.space_just_pressed()
+        && (continuing
+            || (ctrl.control_state == ControlState::Player
+                && input.left_mouse_just_pressed()
+                && matches!(ctrl.loco_state, LocoState::Idle | LocoState::Running)));
+
+    // While layered, only the attack is sent to the animation command queue.
+    let air_base = if attack_in_air || (continuing && in_jump) {
+        let base = update_jump(ctrl, cmds, player_id, intent, animator, dt, gs, pos);
+        let previous = animator
+            .upper_body_layer
+            .air_base
+            .unwrap_or(animator.next_animation);
+        if matches!(base, AnimationType::Jump | AnimationType::Freefall) {
+            if base != previous {
+                animator.reset_clip_on_change(base);
+            }
+            Some(base)
+        } else {
+            None
+        }
+    } else if jump_with_attack {
+        ctrl.loco_state = LocoState::Jumping;
+        ctrl.loco_time = 0.0;
+        animator.reset_clip_on_change(AnimationType::Jump);
+        Some(AnimationType::Jump)
+    } else {
+        None
+    };
     match ctrl.control_state {
+        ControlState::Player if attack_in_air || jump_with_attack => {
+            let Some(weapon) = weap_id else { return };
+            let Some(abilities) = em.weapon_abilities.get_mut(weapon) else {
+                return;
+            };
+            transition_to_combat(
+                player_id,
+                ctrl,
+                cmds,
+                BASIC,
+                weapon,
+                abilities,
+                &em.abilities_config,
+            );
+            ctrl.queued_action = None;
+        }
         ControlState::Player => {
             let weapon_abilities = weap_id.and_then(|id| em.weapon_abilities.get_mut(id));
 
@@ -163,6 +226,9 @@ pub fn player_state_orchestrator(
                     return;
                 };
 
+                if continuing {
+                    animator.upper_body_layer.air_base = air_base;
+                }
                 combat_state_machine(
                     ctrl,
                     cmds,
@@ -193,15 +259,16 @@ pub fn player_state_orchestrator(
         return;
     };
     if !continuing {
-        animator.cancel_running_strike();
-        if intent.is_zero() {
+        animator.cancel_upper_body_layer();
+        if intent.is_zero() && air_base.is_none() {
             return;
         }
     }
-    if animator.start_running_strike(skellington, clip) {
-        animator.running_strike.moving = !intent.is_zero();
+    if animator.start_upper_body_layer(skellington, clip) {
+        animator.upper_body_layer.air_base = air_base;
+        animator.upper_body_layer.moving = !intent.is_zero();
         // Combat already emitted movement for a continuing swing.
-        if !continuing {
+        if !continuing && air_base.is_none() {
             cmds.loco.push(LocoCmd {
                 target: player_id,
                 intent,

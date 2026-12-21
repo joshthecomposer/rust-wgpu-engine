@@ -12,7 +12,7 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct Animator {
-    pub running_strike: super::running_strike::RunningStrike,
+    pub upper_body_layer: super::upper_body_layer::UpperBodyLayer,
     pub current_animation: AnimationType,
     pub next_animation: AnimationType,
     pub animations: HashMap<AnimationType, Animation>,
@@ -24,7 +24,7 @@ pub struct Animator {
 impl Animator {
     pub fn new() -> Self {
         Self {
-            running_strike: Default::default(),
+            upper_body_layer: Default::default(),
             current_animation: AnimationType::Idle,
             next_animation: AnimationType::Idle,
             animations: HashMap::new(),
@@ -82,16 +82,26 @@ impl Animator {
         // a different animation source and must not be compared.
         self.root_motion_state.use_source(None);
 
+        // Returning from an attack to an already playing jump must keep its clock.
+        if self.upper_body_layer.air_base != Some(input) {
+            self.reset_clip_on_change(input);
+        }
+    }
+
+    pub fn reset_clip_on_change(&mut self, input: AnimationType) {
         if let Some(anim) = self.animations.get_mut(&input) {
             if anim.reset_on_change {
                 anim.current_time = 0.0;
+                if input == AnimationType::Jump {
+                    anim.current_segment.set(0);
+                }
             }
         }
     }
 
     pub fn update(&mut self, skellington: &mut Bone, dt: f32) {
         self.root_motion_state.begin_frame();
-        if self.update_running_strike(skellington, dt) {
+        if self.update_upper_body_layer(skellington, dt) {
             return;
         }
 

@@ -1,14 +1,15 @@
 use super::{animator::Animator, skellington::Bone};
 use crate::{enums_types::AnimationType, util::data_structure::HashMapGetPairMut};
 use std::collections::HashMap;
-use AnimationType::{Idle, Run};
+use AnimationType::{Freefall, Idle, Jump, Run};
 
 #[derive(Clone, Debug, Default)]
-pub struct RunningStrike {
+pub struct UpperBodyLayer {
     pub disabled: bool,
     // Retain the last swing during the fade back to locomotion.
     swing: Option<AnimationType>,
     pub moving: bool,
+    pub air_base: Option<AnimationType>,
     weight: f32,
     mask: Vec<f32>,
 }
@@ -26,25 +27,26 @@ fn resolve_mask(bone: &Bone, inherited: f32, config: &HashMap<String, f32>, mask
 }
 
 impl Animator {
-    pub fn cancel_running_strike(&mut self) {
-        self.running_strike.swing = None;
-        self.running_strike.weight = 0.0;
+    pub fn cancel_upper_body_layer(&mut self) {
+        self.upper_body_layer.swing = None;
+        self.upper_body_layer.air_base = None;
+        self.upper_body_layer.weight = 0.0;
     }
 
-    pub fn playing_running_strike(&self) -> bool {
-        self.running_strike.swing == Some(self.next_animation)
+    pub fn playing_upper_body_layer(&self) -> bool {
+        self.upper_body_layer.swing == Some(self.next_animation)
     }
 
-    pub fn start_running_strike(&mut self, skeleton: &Bone, clip: AnimationType) -> bool {
-        if matches!(clip, Run | Idle)
-            || self.running_strike.disabled
+    pub fn start_upper_body_layer(&mut self, skeleton: &Bone, clip: AnimationType) -> bool {
+        if matches!(clip, Run | Idle | Jump | Freefall)
+            || self.upper_body_layer.disabled
             || ![Run, Idle, clip]
                 .iter()
                 .all(|k| self.animations.contains_key(k))
         {
             return false;
         }
-        let layer = &mut self.running_strike;
+        let layer = &mut self.upper_body_layer;
         if layer.mask.is_empty() {
             let config = serde_json::from_str(include_str!("../../config/peasant_upper_body.json"))
                 .expect("invalid Peasant upper body mask");
@@ -60,8 +62,8 @@ impl Animator {
 
     // Keep the attack as the command/event target. The renderer reads the
     // combined pose from the locomotion clip, just like a normal crossfade.
-    pub(super) fn update_running_strike(&mut self, skeleton: &mut Bone, dt: f32) -> bool {
-        let layer = &mut self.running_strike;
+    pub(super) fn update_upper_body_layer(&mut self, skeleton: &mut Bone, dt: f32) -> bool {
+        let layer = &mut self.upper_body_layer;
         let Some(clip) = layer.swing else {
             return false;
         };
@@ -69,26 +71,24 @@ impl Animator {
         let base = match self.next_animation {
             target if target == clip => {
                 layer.weight = (layer.weight + step).min(1.0);
-                if layer.moving {
-                    Run
-                } else {
-                    Idle
-                }
+                layer
+                    .air_base
+                    .unwrap_or(if layer.moving { Run } else { Idle })
             }
-            Run | Idle => {
+            Run | Idle | Jump | Freefall => {
                 layer.weight = (layer.weight - step).max(0.0);
                 self.next_animation
             }
             _ => {
                 // Unmasked swings, dodges and forced reactions resume full-body playback.
-                self.cancel_running_strike();
+                self.cancel_upper_body_layer();
                 return false;
             }
         };
         self.current_animation = base;
         self.blend_factor = 0.0;
         if layer.weight == 0.0 && self.next_animation != clip {
-            self.cancel_running_strike();
+            self.cancel_upper_body_layer();
             return false;
         }
         let (lower, swing) = self.animations.get_pair_mut(&base, &clip).unwrap();
@@ -146,7 +146,7 @@ mod tests {
             let attack = animator.animations.get_mut(&clip).unwrap();
             attack.interrupt_frame = Some(if clip == OSBasic1 { 16 } else { 17 });
             attack.do_root_motion = true;
-            assert!(animator.start_running_strike(&rig, clip));
+            assert!(animator.start_upper_body_layer(&rig, clip));
             animator.set_next_animation(clip);
             let mut transitioned = false;
             for frame in 0..120 {
@@ -191,14 +191,14 @@ mod tests {
                 animator.update(&mut rig, dt);
                 assert_eq!(animator.current_animation, if moving { Run } else { Idle });
                 assert_eq!(animator.next_animation, clip);
-                assert!(animator.playing_running_strike());
+                assert!(animator.playing_upper_body_layer());
                 assert!(animator.root_motion_state.active_source.is_none());
             }
             assert!(transitioned);
         }
         animator.set_next_animation(Run);
         animator.update(&mut rig, dt);
-        assert_eq!(animator.running_strike.swing, Some(OSBasic3));
+        assert_eq!(animator.upper_body_layer.swing, Some(OSBasic3));
     }
 
     #[test]
@@ -221,10 +221,10 @@ mod tests {
         let mut full = animator.clone();
         let mut legs = rig.clone();
         let mut body = rig.clone();
-        full.running_strike.disabled = true;
-        assert!(!full.start_running_strike(&body, OSBasic1));
+        full.upper_body_layer.disabled = true;
+        assert!(!full.start_upper_body_layer(&body, OSBasic1));
         full.set_next_animation(OSBasic1);
-        assert!(animator.start_running_strike(&rig, OSBasic1));
+        assert!(animator.start_upper_body_layer(&rig, OSBasic1));
         animator.set_next_animation(OSBasic1);
         let anchor = anchor.unwrap();
         let parent = animator.animations[&Run]
@@ -268,7 +268,7 @@ mod tests {
             animator.update(&mut rig, dt);
             run.update(&mut legs, dt);
         }
-        assert!(animator.running_strike.swing.is_none());
+        assert!(animator.upper_body_layer.swing.is_none());
         assert_eq!(
             animator.animations[&Run].current_time,
             run.animations[&Run].current_time
