@@ -635,6 +635,22 @@
       "total_mass": null,
       "root_bone": null
     },
+    "Dagger": {
+      "rot_correction": [0.0, 0.0, 0.0, 1.0],
+      "rigid_body_type": null,
+      "scale_correction": [1.0, 1.0, 1.0],
+      "mesh_path": "resources/models/static/weapons/dagger.txt",
+      "bone_path": null,
+      "animation_properties": null,
+      "item_bones": null,
+      "aggro_range": null,
+      "pickup_range": null,
+      "hitbox": {
+        "shape": "BoundingBox"
+      },
+      "total_mass": null,
+      "root_bone": null
+    },
     "OrcSword": {
       "rot_correction": [
         0.0,

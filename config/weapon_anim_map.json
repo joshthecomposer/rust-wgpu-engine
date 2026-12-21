@@ -15,6 +15,12 @@
       "dash": "Roll",
       "block": "Block"
     },
+    "Dagger": {
+      "do_upper_body_blend": true,
+      "basic_chain": ["OSBasic1", "OSBasic2", "OSBasic3"],
+      "dash": "Roll",
+      "block": "Block"
+    },
     "DoubleAxe": {
       "do_upper_body_blend": false,
       "basic_chain": ["OSBasic1", "OSBasic2", "OSBasic3" ],

@@ -329,7 +329,7 @@ impl EntityManager {
                 let weapon_id = self.create_weapon(weapon, ps);
 
                 match self.entity_types.get(weapon_id).unwrap().as_str() {
-                    "OrcSword" | "DoubleAxe" => {
+                    "OrcSword" | "DoubleAxe" | "Dagger" => {
                         let bt = BehaviorTree::new("melee");
                         self.behavior_trees.insert(parent_id, bt);
                     }
