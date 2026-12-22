@@ -18,6 +18,7 @@ pub struct AbilityDefinition {
     #[serde(default)]
     pub icon: String,
     // this is the same animation name that is stored in the animator
+    #[serde(default)]
     pub animation: String,
     #[serde(default)]
     pub payload: Option<DamagePayload>,

@@ -29,6 +29,7 @@ pub struct PhysicsConfig {
     pub ground_adhesion_strength: f32,
     pub ground_normal_y: f32,
     pub steep_surface_friction: f32,
+    pub corpse_lifetime_seconds: f32,
 }
 
 impl Default for PhysicsConfig {
@@ -40,6 +41,7 @@ impl Default for PhysicsConfig {
             ground_adhesion_strength: 0.65,
             ground_normal_y: 0.9,
             steep_surface_friction: 0.1,
+            corpse_lifetime_seconds: 120.0,
         }
     }
 }

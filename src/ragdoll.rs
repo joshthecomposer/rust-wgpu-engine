@@ -12,8 +12,6 @@ use crate::{
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::*;
 
-const CORPSE_SECONDS: f32 = 120.0;
-
 #[derive(Debug, Default)]
 pub struct Definition {
     head: Option<usize>,
@@ -118,9 +116,7 @@ pub fn apply_joint_resistance(em: &EntityManager, ps: &mut PhysicsState) {
         let active = entry.value();
         // Attacks can start beyond the normal limits. Ease those stops in
         // instead of letting the solver snap the body on its first step.
-        let grace = (1. - (CORPSE_SECONDS - active.remaining) / 0.45)
-            .max(0.)
-            .powi(2);
+        let grace = (1. - active.age / 0.45).max(0.).powi(2);
         for drive in &active.drives {
             let Some(joint) = ps.impulse_joint_set.get_mut(drive.handle, false) else {
                 continue;
@@ -264,7 +260,8 @@ impl Definition {
 
 pub struct Active {
     pub head_detached: bool,
-    remaining: f32,
+    age: f32,
+    lifetime: f32,
     bodies: Vec<RigidBodyHandle>,
     drives: Vec<JointDrive>,
     bindings: Vec<(usize, Mat4)>,
@@ -316,7 +313,13 @@ impl Active {
     }
 }
 
-pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: &mut PhysicsState) {
+pub fn activate(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    ps: &mut PhysicsState,
+    cmds: &mut CommandBuffer,
+    lifetime: f32,
+) {
     while let Some(id) = em.pending_deaths.pop() {
         // Release both hands before the item system enables dropped-item physics.
         em.drop_active_items(id);
@@ -328,18 +331,30 @@ pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: 
             em.entity_trashcan.push(id);
             continue;
         };
+        if let Some(c) = em.enemy_controllers.get_mut(id) {
+            c.life_state = LifeState::Dead;
+        }
+        if let Some(c) = em.player_controllers.get_mut(id) {
+            c.life_state = LifeState::Dead;
+        }
+        let t = em.transforms.get(id).unwrap();
+        let root = em.skellingtons.get(id).unwrap();
+        let world = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+        if lifetime <= 0.0 {
+            despawn_effects(cmds, root, world);
+            em.entity_trashcan.push(id);
+            continue;
+        }
         let def = &template.ragdoll;
         let head_velocity = em
             .enemy_controllers
             .get(id)
             .and_then(|enemy| enemy.severed_head_velocity)
             .filter(|_| template.severed_model.is_some());
-        let t = em.transforms.get(id).unwrap();
-        let root = em.skellingtons.get(id).unwrap();
-        let world = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
         let mut active = Active {
             head_detached: head_velocity.is_some(),
-            remaining: CORPSE_SECONDS,
+            age: 0.0,
+            lifetime,
             drives: Vec::with_capacity(def.parts.len()),
             bodies: Vec::with_capacity(def.parts.len()),
             bindings: vec![(0, Mat4::IDENTITY); def.owners.len()],
@@ -408,12 +423,6 @@ pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: 
         }
         active.bind(root, def, ps);
         em.ragdolls.insert(id, active);
-        if let Some(c) = em.enemy_controllers.get_mut(id) {
-            c.life_state = LifeState::Dead;
-        }
-        if let Some(c) = em.player_controllers.get_mut(id) {
-            c.life_state = LifeState::Dead;
-        }
     }
 }
 
@@ -421,7 +430,7 @@ pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffe
     for entry in em.ragdolls.iter_mut() {
         let id = entry.key();
         let active = entry.value_mut();
-        if active.remaining <= 0.0 {
+        if active.age >= active.lifetime {
             continue;
         }
         let root = em.skellingtons.get_mut(id).unwrap();
@@ -431,28 +440,28 @@ pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffe
             .get_mut(&animator.current_animation)
             .unwrap();
         active.pose(root, ps, &mut clip.current_pose);
-        active.remaining -= dt;
-        if active.remaining <= 0.0 {
-            let position = active
-                .world
-                .transform_point3(root.global_transform.w_axis.truncate());
-            cmds.sound.push(SoundCmd {
-                kind: SoundKind::Sound3d(SoundType::Bloop, position),
-            });
-            let mut stack: Vec<_> = root.children.iter().collect();
-            while let Some(bone) = stack.pop() {
-                let pos = active
-                    .world
-                    .transform_point3(bone.global_transform.w_axis.truncate());
-                cmds.particles.push(PartCmd {
-                    name: "BodyPoof".into(),
-                    kind: PartKind::WorldOrigin(pos),
-                    direction: Vec3::Y,
-                });
-                stack.extend(&bone.children);
-            }
+        active.age += dt;
+        if active.age >= active.lifetime {
+            despawn_effects(cmds, root, active.world);
             em.entity_trashcan.push(id);
         }
+    }
+}
+
+fn despawn_effects(cmds: &mut CommandBuffer, root: &Bone, world: Mat4) {
+    let position = world.transform_point3(root.global_transform.w_axis.truncate());
+    cmds.sound.push(SoundCmd {
+        kind: SoundKind::Sound3d(SoundType::Bloop, position),
+    });
+    let mut stack: Vec<_> = root.children.iter().collect();
+    while let Some(bone) = stack.pop() {
+        let pos = world.transform_point3(bone.global_transform.w_axis.truncate());
+        cmds.particles.push(PartCmd {
+            name: "BodyPoof".into(),
+            kind: PartKind::WorldOrigin(pos),
+            direction: Vec3::Y,
+        });
+        stack.extend(&bone.children);
     }
 }
 

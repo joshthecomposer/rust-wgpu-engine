@@ -357,7 +357,7 @@ impl AnimationType {
             "Stagger" => Some(AnimationType::Stagger),
             "Spin2Win" => Some(AnimationType::Spin2Win),
             "Stabby" => Some(AnimationType::Stabby),
-            _ => panic!("Invalid AnimationType passed in. {}", input),
+            _ => None,
         }
     }
 }

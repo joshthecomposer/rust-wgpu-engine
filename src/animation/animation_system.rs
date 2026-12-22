@@ -90,39 +90,33 @@ pub fn update(
                     continue;
                 };
 
-                let cano_anim_name = match action.as_str() {
+                let ability_clip = |id| {
+                    let ability = em.abilities_config.get(id)?;
+                    AnimationType::from_str(&ability.animation)
+                };
+                let clip = match action.as_str() {
                     "basic" => {
-                        let cano_anim_name = helper.basic_chain.first().unwrap().clone();
-                        helper.basic_chain.rotate_left(1);
-                        cano_anim_name
+                        let clip = helper.basic_chain.first().and_then(|name| {
+                            AnimationType::from_str(name)
+                        });
+                        if !helper.basic_chain.is_empty() {
+                            helper.basic_chain.rotate_left(1);
+                        }
+                        clip
                     }
-                    "dash" => helper.dash.clone(),
-                    "skill1" => {
-                        let aid = abilities.q;
-                        let conf = em.abilities_config.get(aid).unwrap();
-                        let cano_anim_name = &conf.animation;
-
-                        cano_anim_name.to_string()
-                    }
-                    "skill2" => {
-                        let aid = abilities.e;
-                        let conf = em.abilities_config.get(aid).unwrap();
-                        let cano_anim_name = &conf.animation;
-
-                        cano_anim_name.to_string()
-                    }
-                    "ultimate" => {
-                        let aid = abilities.r;
-                        let conf = em.abilities_config.get(aid).unwrap();
-                        let cano_anim_name = &conf.animation;
-
-                        cano_anim_name.to_string()
-                    }
-                    "block" => helper.block.clone(),
-                    _ => panic!("{}", action),
+                    "dash" => AnimationType::from_str(&helper.dash),
+                    "skill1" => ability_clip(abilities.q),
+                    "skill2" => ability_clip(abilities.e),
+                    "ultimate" => ability_clip(abilities.r),
+                    "block" => AnimationType::from_str(&helper.block),
+                    _ => None,
                 };
 
-                animator.set_next_animation(AnimationType::from_str(&cano_anim_name).unwrap());
+                let Some(clip) = clip else {
+                    eprintln!("Missing or invalid animation for weapon {id}, action {action}");
+                    continue;
+                };
+                animator.set_next_animation(clip);
             }
         }
     }

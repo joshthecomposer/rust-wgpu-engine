@@ -17,13 +17,15 @@
       "ground_snap_distance": "Maximum gap in meters that a grounded character follows downward. Larger values follow deeper dips.",
       "ground_adhesion_strength": "Fraction of excess upward speed removed per physics tick, from 0 to 1. Higher values reduce bouncing.",
       "ground_normal_y": "Minimum absolute vertical surface normal for normal grip, from 0 to 1. At 0.9, slopes steeper than about 26 degrees use steep_surface_friction.",
-      "steep_surface_friction": "Friction coefficient on steep mesh contacts. Lower values help characters slide past rock edges."
+      "steep_surface_friction": "Friction coefficient on steep mesh contacts. Lower values help characters slide past rock edges.",
+      "corpse_lifetime_seconds": "Seconds before a ragdoll despawns. Set to 0 to disable ragdolls and despawn on death."
     },
     "max_climb_angle": 45.0,
     "ground_snap_distance": 0.15,
     "ground_adhesion_strength": 0.65,
     "ground_normal_y": 0.9,
-    "steep_surface_friction": 0.1
+    "steep_surface_friction": 0.1,
+    "corpse_lifetime_seconds": 120.0
   },
   "bloom": {
     "intensity": 0.3,

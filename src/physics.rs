@@ -79,7 +79,10 @@ impl PhysicsState {
             } else {
                 (pair.collider1, 1.0)
             };
-            let surface = &self.collider_set[other];
+            // Contacts from the last physics step can outlive a despawned collider.
+            let Some(surface) = self.collider_set.get(other) else {
+                continue;
+            };
             if !pair.has_any_active_contact || surface.shape().as_trimesh().is_none() {
                 continue;
             }

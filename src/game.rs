@@ -360,7 +360,13 @@ impl Game {
                     _ => (),
                 }
 
-                crate::ragdoll::activate(&mut self.world.ecs, &self.assets, &mut self.physics);
+                crate::ragdoll::activate(
+                    &mut self.world.ecs,
+                    &self.assets,
+                    &mut self.physics,
+                    &mut self.command_buffer,
+                    self.config.physics.corpse_lifetime_seconds,
+                );
                 self.world.spawn_manager.update(
                     &mut self.world.ecs,
                     &self.assets,

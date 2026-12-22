@@ -281,8 +281,8 @@ impl EntityManager {
             self.weapon_anim_map
                 .weapon_types
                 .get(&instance.entity_type)
-                .unwrap()
-                .clone(),
+                .cloned()
+                .unwrap_or_default(),
         );
 
         weapon_id
