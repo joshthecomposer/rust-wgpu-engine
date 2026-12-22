@@ -330,18 +330,6 @@ impl EntityManager {
             for weapon in weapons_list.iter() {
                 let weapon_id = self.create_weapon(weapon, ps);
 
-                match self.entity_types.get(weapon_id).unwrap().as_str() {
-                    "OrcSword" | "DoubleAxe" | "Dagger" => {
-                        let bt = BehaviorTree::new("melee");
-                        self.behavior_trees.insert(parent_id, bt);
-                    }
-                    "FireStaff" | "IceStaff" | "Staff" => {
-                        let bt = BehaviorTree::new("ranged");
-                        self.behavior_trees.insert(parent_id, bt);
-                    }
-                    _ => panic!("don't do that"),
-                }
-
                 self.owners.insert(weapon_id, parent_id);
 
                 match self.inventories.get_mut(parent_id) {
@@ -359,6 +347,17 @@ impl EntityManager {
                 match self.active_items.get_mut(parent_id) {
                     Some(_) => (),
                     None => {
+                        // Only the equipped weapon drives the enemy's decisions.
+                        if self.enemy_controllers.contains(parent_id) {
+                            let profile = match weapon.entity_type.as_str() {
+                                "OrcSword" => "orc_sword",
+                                "DoubleAxe" | "Dagger" => "melee",
+                                "FireStaff" | "IceStaff" | "Staff" => "ranged",
+                                other => panic!("Missing enemy behavior tree for {other}"),
+                            };
+                            self.behavior_trees.insert(parent_id, BehaviorTree::new(profile));
+                        }
+
                         self.active_items.insert(
                             parent_id,
                             ActiveItem {

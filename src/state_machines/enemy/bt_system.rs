@@ -1,59 +1,66 @@
-use std::time::Instant;
-
-use glam::Vec3;
-
 use crate::{
     entity_manager::EntityManager,
-    enums_types::{CombatState, ControlState, LifeState},
+    enums_types::{AnimationType, LifeState},
     state_machines::enemy::enemy_behavior_tree::BtContext,
 };
 
-pub fn update(em: &mut EntityManager) {
-    let enemy_ids = em.get_ids_for_faction("Enemy");
+pub fn update(em: &mut EntityManager, dt: f32) {
+    let player = em.get_player_id().and_then(|id| {
+        let animator = em.animators.get(id)?;
+        let clip = animator.get_next_animation()?;
+        let frame = clip.current_segment.get();
+        let windows = clip.hurtbox_activation.as_deref().unwrap_or_default();
+        let active = windows.iter().any(|w| w.segment_range.contains(&frame));
+        // Notice the windup, but discard pending reactions after the last active frame.
+        let swing = clip
+            .has_remaining_damage_frames()
+            .then_some(animator.next_animation);
+        Some((em.transforms.get(id)?.position, active, swing))
+    });
 
-    let player_id = em.get_player_id();
-
-    for id in enemy_ids {
-        let Some(bt) = em.behavior_trees.get_mut(id) else {
-            eprintln!("Could not find behavior tree for enemy entity");
-            return;
+    for id in em.get_ids_for_faction("Enemy") {
+        let Some(bt) = em.behavior_trees.get(id) else {
+            continue;
         };
-
-        let mut ctx = BtContext::default();
-        let ctrl = em.enemy_controllers.get_mut(id).unwrap();
-
-        if em.animators.get(id).is_some_and(|a| a.in_hitstun()) {
+        let Some(ctrl) = em.enemy_controllers.get_mut(id) else {
+            continue;
+        };
+        let Some(animator) = em.animators.get(id) else {
+            continue;
+        };
+        if ctrl.life_state != LifeState::Alive || animator.in_hitstun() {
             continue;
         }
 
-        if ctrl.life_state != LifeState::Alive {
-            continue;
-        }
-
-        if let Some(pid) = player_id {
-            let player_pos = em.transforms.get(pid).unwrap().position;
-            let p_animator = em.animators.get(pid).unwrap();
-            let p_anim = p_animator.get_next_animation().unwrap();
-
-            let entity_trans = em.transforms.get(id).unwrap();
-
+        let mut ctx = BtContext {
+            dt,
+            // Some finishers allow transitions before their last damage frame.
+            action_locked: animator
+                .get_next_animation()
+                .is_some_and(|clip| !clip.can_interrupt() || clip.has_remaining_damage_frames()),
+            staggered: animator.next_animation == AnimationType::Stagger,
+            rolling: animator.next_animation == AnimationType::Roll
+                || animator.current_animation == AnimationType::Roll,
+            breakout: ctrl.breakout_ready(),
+            ..Default::default()
+        };
+        if let Some((position, active, swing)) = player {
+            let transform = em.transforms.get(id).unwrap();
+            let offset = position - transform.position;
+            ctx.distance = offset.length();
+            let forward = transform.rotation * glam::Vec3::Z;
+            ctx.facing_player = offset
+                .with_y(0.0)
+                .try_normalize()
+                .is_none_or(|dir| forward.dot(dir) >= 0.97);
             ctx.can_see_player = true;
-
-            ctx.is_in_melee_range = entity_trans.position.distance(player_pos) <= 1.15;
-            ctx.is_in_projectile_range = entity_trans.position.distance(player_pos) <= 25.0;
-
+            ctx.is_in_melee_range = ctx.distance <= 1.15;
+            ctx.is_in_projectile_range = ctx.distance <= 25.0;
             ctx.is_in_aggro_range = true;
-
-            ctx.player_is_attacking = p_anim.hurtbox_activation.as_ref().is_some_and(|hba| {
-                let current_segment = p_anim.current_segment.get();
-
-                hba.iter()
-                    .any(|fa| fa.segment_range.contains(&current_segment))
-            });
+            ctx.player_is_attacking = active;
+            ctx.player_swing = swing;
         }
-
         bt.update(&mut ctx);
-
         ctrl.desired_action = ctx.desired_action;
     }
 }

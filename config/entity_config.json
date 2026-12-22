@@ -918,10 +918,10 @@
     },
     "Peasant1": {
       "stagger": {
-        "max_consecutive_staggers": 3,
+        "max_consecutive_staggers": 2,
         "reset_time": 2.5,
-        "breakout_hyper_armor_duration": 0.75,
-        "dodge_chance": 0.5
+        "breakout_hyper_armor_duration": 1.0,
+        "dodge_chance": 0.85
       },
       "rot_correction": [
         0.0,

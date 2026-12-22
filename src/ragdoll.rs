@@ -7,7 +7,7 @@ use crate::{
     entity_manager::{glam_to_nalgebra_quat, EntityManager},
     enums_types::{LifeState, SoundType},
     physics::PhysicsState,
-    util::constants::{GROUP_PLAYER, GROUP_TERRAIN},
+    util::constants::{GROUP_PLAYER, GROUP_RAGDOLL, GROUP_TERRAIN},
 };
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::*;
@@ -351,7 +351,7 @@ pub fn activate(em: &mut EntityManager, ps: &mut PhysicsState) {
             let collider = ColliderBuilder::new(part.shape.clone())
                 .mass(part.mass)
                 .collision_groups(InteractionGroups::new(
-                    Group::GROUP_3,
+                    GROUP_RAGDOLL.into(),
                     (GROUP_TERRAIN | GROUP_PLAYER).into(),
                 ))
                 .build();

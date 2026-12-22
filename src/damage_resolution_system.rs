@@ -8,6 +8,7 @@ use crate::{
         StatusEffectHelper,
     },
     physics::{self, PhysicsState},
+    util::constants::{GROUP_RAGDOLL, GROUP_TERRAIN},
 };
 
 pub fn update(em: &mut EntityManager, _dt: f32, ps: &PhysicsState, cmds: &mut CommandBuffer) {
@@ -117,10 +118,16 @@ fn resolve_melee_hits_for_source(
         let other = if c1 == rh_w_col_handle { c2 } else { c1 };
 
         let Some(&victim_id) = em.collider_to_entity.get(&other) else {
-            eprintln!(
-                "collider {:?} has no entity; likely stale pair or missing insert",
-                other
-            );
+            // Terrain and individual ragdoll parts have no gameplay entity mapping.
+            match ps.collider_set.get(other) {
+                Some(collider) => {
+                    let group = collider.collision_groups().memberships.bits();
+                    if !matches!(group, GROUP_TERRAIN | GROUP_RAGDOLL) {
+                        eprintln!("melee collider {other:?} has no entity (group {group:#x})");
+                    }
+                }
+                None => eprintln!("stale melee intersection with removed collider {other:?}"),
+            }
             continue;
         };
 
@@ -407,6 +414,18 @@ fn apply_damage_payload(
     }
 
     spawn_damage_particles(em, cmds, victim_id);
+    // A committed roll counter resists both stagger and displacement. Damage,
+    // status effects and lethal hits still resolve normally.
+    if health_after_damage > 0.0
+        && em.behavior_trees.get(victim_id).is_some_and(|tree| {
+            em.animators
+                .get(victim_id)
+                .and_then(|animator| animator.get_next_animation())
+                .is_some_and(|clip| tree.counter_protected(clip))
+        })
+    {
+        return;
+    }
     if payload.damage > 0.0 && health_after_damage > 0.0 {
         mark_victim_damaged(em, victim_id, victim_faction);
     }

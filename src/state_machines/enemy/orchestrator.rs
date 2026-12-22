@@ -90,6 +90,23 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
         };
 
         match next_action {
+            Some(action @ (ActionKind::Observe | ActionKind::DodgeRecovery)) => {
+                cmds.next_anim(eid, AnimationType::Idle, weap_id);
+                ctrl.current_action = action;
+                // Turning during the outgoing roll would redirect its root motion.
+                if animator.current_animation == AnimationType::Roll {
+                    continue;
+                }
+                // Stop the approach while still turning to track the player.
+                cmds.loco.push(LocoCmd {
+                    target: eid,
+                    intent: LocoIntent { x: 0.0, z: 0.0 },
+                    allow_trans: true,
+                    allow_rot: false,
+                    space: LocoSpace::World,
+                });
+                face_player(&em.transforms, cmds, eid, player_id);
+            }
             Some(ActionKind::Idle) => {
                 cmds.next_anim(eid, AnimationType::Idle, weap_id);
                 ctrl.current_action = ActionKind::Idle;
@@ -118,40 +135,32 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
                     }
                 }
             }
-            Some(ActionKind::AttackPlayer) => {
+            Some(ActionKind::StartCombo | ActionKind::AttackPlayer) => {
                 if anim.can_interrupt() {
+                    if next_action == Some(ActionKind::StartCombo) {
+                        cmds.reset_attacks(eid, weap_id);
+                    }
                     cmds.next_anim_from_lookup(eid, "basic".to_string(), weap_id);
                     ctrl.current_action = ActionKind::AttackPlayer;
                 }
 
-                match anim_name {
-                    AnimationType::Stagger
-                    | AnimationType::Basic1
-                    | AnimationType::Basic2
-                    | AnimationType::Basic3
-                    | AnimationType::OSBasic1
-                    | AnimationType::OSBasic2
-                    | AnimationType::OSBasic3 => {
-                        if let Some(pid) = player_id {
-                            let ptrans = em.transforms.get(pid).unwrap();
-                            let etrans = em.transforms.get(eid).unwrap();
-                            em.destinations.insert(eid, ptrans.position);
-
-                            let intent =
-                                LocoIntent::build_ai_loco_intent(etrans.position, ptrans.position);
-
-                            if !intent.is_zero() {
-                                cmds.loco.push(LocoCmd {
-                                    target: eid,
-                                    intent,
-                                    allow_trans: false,
-                                    allow_rot: true,
-                                    space: LocoSpace::World,
-                                });
-                            }
-                        }
+                if next_action == Some(ActionKind::StartCombo)
+                    || matches!(
+                        anim_name,
+                        AnimationType::Stagger
+                            | AnimationType::Basic1
+                            | AnimationType::Basic2
+                            | AnimationType::Basic3
+                            | AnimationType::OSBasic1
+                            | AnimationType::OSBasic2
+                            | AnimationType::OSBasic3
+                    )
+                {
+                    if let Some(pid) = player_id {
+                        em.destinations
+                            .insert(eid, em.transforms.get(pid).unwrap().position);
                     }
-                    _ => (),
+                    face_player(&em.transforms, cmds, eid, player_id);
                 }
             }
             Some(ActionKind::Block) => {
@@ -201,5 +210,29 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
             }
             None => {}
         }
+    }
+}
+
+fn face_player(
+    transforms: &crate::sparse_set::SparseSet<crate::enums_types::Transform>,
+    cmds: &mut CommandBuffer,
+    eid: usize,
+    player: Option<usize>,
+) {
+    let Some(pid) = player else { return };
+    let pos = transforms.get(eid).unwrap().position;
+    let target = transforms.get(pid).unwrap().position;
+    if pos.distance_squared(target) <= 1e-6 {
+        return;
+    }
+    let intent = LocoIntent::build_ai_loco_intent(pos, target);
+    if !intent.is_zero() {
+        cmds.loco.push(LocoCmd {
+            target: eid,
+            intent,
+            allow_trans: false,
+            allow_rot: true,
+            space: LocoSpace::World,
+        });
     }
 }

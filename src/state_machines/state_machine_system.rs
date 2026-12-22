@@ -46,6 +46,6 @@ pub fn update(em: &mut EntityManager, input: &InputState, cmds: &mut CommandBuff
 
     player_state_orchestrator(em, input, cmds, dt);
 
-    bt_system::update(em);
+    bt_system::update(em, dt);
     enemy::orchestrator::update(em, cmds, dt);
 }

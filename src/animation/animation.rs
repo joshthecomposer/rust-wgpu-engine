@@ -67,6 +67,15 @@ impl Animation {
         }
     }
 
+    /// Includes windup and gaps before the last active damage frame.
+    pub fn has_remaining_damage_frames(&self) -> bool {
+        self.hurtbox_activation.as_ref().is_some_and(|windows| {
+            windows
+                .iter()
+                .any(|w| self.current_segment.get() <= *w.segment_range.end())
+        })
+    }
+
     pub fn has_hyper_armor(&self) -> bool {
         let frame = self.current_segment.get();
         self.hyper_armor
