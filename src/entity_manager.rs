@@ -1593,6 +1593,10 @@ impl EntityManager {
             None => return false,
         };
 
+        if self.ragdolls.contains(player_id) {
+            return false;
+        }
+
         let pickup_range = self.pickup_ranges.get(player_id).copied().unwrap_or(3.0);
 
         let player_pos = match self.transforms.get(player_id) {

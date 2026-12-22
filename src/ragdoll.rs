@@ -4,7 +4,7 @@ use crate::{
     entity_manager::{glam_to_nalgebra_quat, EntityManager},
     enums_types::{LifeState, SoundType},
     physics::PhysicsState,
-    util::constants::GROUP_TERRAIN,
+    util::constants::{GROUP_PLAYER, GROUP_TERRAIN},
 };
 use glam::{Mat4, Quat, Vec3};
 use rapier3d::prelude::*;
@@ -299,7 +299,9 @@ impl Active {
 }
 
 pub fn activate(em: &mut EntityManager, ps: &mut PhysicsState) {
-    for id in em.pending_deaths.drain(..) {
+    while let Some(id) = em.pending_deaths.pop() {
+        // Release both hands before the item system enables dropped-item physics.
+        em.drop_active_items(id);
         let Some(def) = em
             .entity_types
             .get(id)
@@ -351,7 +353,10 @@ pub fn activate(em: &mut EntityManager, ps: &mut PhysicsState) {
             ps.rigid_body_set[handle].set_rotation(glam_to_nalgebra_quat(rot), true);
             let collider = ColliderBuilder::new(part.shape.clone())
                 .mass(part.mass)
-                .collision_groups(InteractionGroups::new(Group::GROUP_3, GROUP_TERRAIN.into()))
+                .collision_groups(InteractionGroups::new(
+                    Group::GROUP_3,
+                    (GROUP_TERRAIN | GROUP_PLAYER).into(),
+                ))
                 .build();
             ps.collider_set
                 .insert_with_parent(collider, handle, &mut ps.rigid_body_set);
