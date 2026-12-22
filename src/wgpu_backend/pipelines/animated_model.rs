@@ -34,7 +34,8 @@ impl AnimatedModelResources {
     pub fn prepare<'a>(
         &self,
         queue: &wgpu::Queue,
-        em: &'a EntityManager,
+        em: &EntityManager,
+        assets: &'a crate::world::WorldAssets,
         alignment: usize,
         alpha: f32,
         out: &mut Vec<AnimatedBatch<'a>>,
@@ -48,37 +49,36 @@ impl AnimatedModelResources {
         let mut instance_byte_offset: wgpu::BufferAddress = 0;
         let mut bones_byte_offset: wgpu::BufferAddress = 0;
 
-        for ids in em.get_animated_ids_by_type().values() {
-            for id in ids {
-                let model = em.models.get(*id).unwrap();
-                let animator = em.animators.get(*id).unwrap();
-                let anim = animator.get_current_animation().unwrap();
-                let curr = em.transforms.get(*id).unwrap();
-                let prev = em.prev_transforms.get(*id).unwrap();
+        for entry in em.animators.iter() {
+            let id = entry.key();
+            let model = &assets.model(*em.model_ids.get(id).unwrap()).model;
+            let animator = entry.value();
+            let anim = animator.get_current_animation().unwrap();
+            let curr = em.transforms.get(id).unwrap();
+            let prev = em.prev_transforms.get(id).unwrap();
 
-                let instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+            let instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
 
-                queue.write_buffer(
-                    &self.instance_buffer,
-                    instance_byte_offset,
-                    bytemuck::cast_slice(&[instance]),
-                );
+            queue.write_buffer(
+                &self.instance_buffer,
+                instance_byte_offset,
+                bytemuck::cast_slice(&[instance]),
+            );
 
-                queue.write_buffer(
-                    &self.bones_buffer,
-                    bones_byte_offset,
-                    bytemuck::cast_slice(&anim.current_pose),
-                );
+            queue.write_buffer(
+                &self.bones_buffer,
+                bones_byte_offset,
+                bytemuck::cast_slice(&anim.current_pose),
+            );
 
-                out.push(AnimatedBatch {
-                    model,
-                    instance_offset: instance_byte_offset,
-                    bones_offset: bones_byte_offset,
-                });
+            out.push(AnimatedBatch {
+                model,
+                instance_offset: instance_byte_offset,
+                bones_offset: bones_byte_offset,
+            });
 
-                instance_byte_offset += instance_stride;
-                bones_byte_offset += bone_stride;
-            }
+            instance_byte_offset += instance_stride;
+            bones_byte_offset += bone_stride;
         }
     }
 

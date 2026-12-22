@@ -50,9 +50,14 @@ impl Animator {
         self.upper_body_layer.swing == Some(self.next_animation)
     }
 
-    pub fn start_upper_body_layer(&mut self, skeleton: &Bone, clip: AnimationType) -> bool {
+    pub fn start_upper_body_layer(
+        &mut self,
+        skeleton: &Bone,
+        spine: &[usize],
+        clip: AnimationType,
+    ) -> bool {
         if matches!(clip, Run | Idle | Jump | Freefall)
-            || self.rig.spine.is_empty()
+            || spine.is_empty()
             || self.upper_body_layer.disabled
             || ![Run, Idle, clip]
                 .iter()
@@ -67,7 +72,7 @@ impl Animator {
             layer
                 .mask
                 .resize(self.animations[&Run].current_pose.len(), 0.0);
-            resolve_mask(skeleton, 0.0, &self.rig.spine, &config, &mut layer.mask);
+            resolve_mask(skeleton, 0.0, spine, &config, &mut layer.mask);
         }
         layer.swing = Some(clip);
         layer.moving = true;
@@ -76,7 +81,12 @@ impl Animator {
 
     // Keep the attack as the command/event target. The renderer reads the
     // combined pose from the locomotion clip, just like a normal crossfade.
-    pub(super) fn update_upper_body_layer(&mut self, skeleton: &mut Bone, dt: f32) -> bool {
+    pub(super) fn update_upper_body_layer(
+        &mut self,
+        skeleton: &mut Bone,
+        library: &super::animation::AnimationLibrary,
+        dt: f32,
+    ) -> bool {
         let layer = &mut self.upper_body_layer;
         let Some(clip) = layer.swing else {
             return false;
@@ -111,8 +121,8 @@ impl Animator {
             swing,
             layer.weight,
             dt,
-            base,
-            clip,
+            &library.clips[&base],
+            &library.clips[&clip],
             &mut self.root_motion_state,
             Some(&layer.mask),
         );
@@ -137,7 +147,7 @@ mod tests {
         };
         use winit::keyboard::KeyCode;
 
-        let (mut rig, mut animator, _, _) =
+        let (mut rig, mut animator, library, _) =
             import_bone_data("resources/models/animated/Peasant1/mesh.txt", false, None);
         animator.set_current_animation(Run);
         let map: crate::config::weapon_anim_map::WeaponAnimMapHelper =
@@ -160,7 +170,7 @@ mod tests {
             let attack = animator.animations.get_mut(&clip).unwrap();
             attack.interrupt_frame = Some(if clip == OSBasic1 { 16 } else { 17 });
             attack.do_root_motion = true;
-            assert!(animator.start_upper_body_layer(&rig, clip));
+            assert!(animator.start_upper_body_layer(&rig, &library.rig.spine, clip));
             animator.set_next_animation(clip);
             let mut transitioned = false;
             for frame in 0..120 {
@@ -202,7 +212,7 @@ mod tests {
                     transitioned = true;
                     break;
                 }
-                animator.update(&mut rig, dt);
+                animator.update(&mut rig, &library, dt);
                 assert_eq!(animator.current_animation, if moving { Run } else { Idle });
                 assert_eq!(animator.next_animation, clip);
                 assert!(animator.playing_upper_body_layer());
@@ -211,13 +221,13 @@ mod tests {
             assert!(transitioned);
         }
         animator.set_next_animation(Run);
-        animator.update(&mut rig, dt);
+        animator.update(&mut rig, &library, dt);
         assert_eq!(animator.upper_body_layer.swing, Some(OSBasic3));
     }
 
     #[test]
     fn peasant_keeps_stride_and_sword_timing() {
-        let (mut rig, mut animator, _, anchor) = import_bone_data(
+        let (mut rig, mut animator, library, anchor) = import_bone_data(
             "resources/models/animated/Peasant1/mesh.txt",
             false,
             Some("RH_WeapAnchor"),
@@ -230,19 +240,19 @@ mod tests {
         attack.do_root_motion = true;
         attack.reset_on_change = true;
         let dt = 1.0 / 60.0;
-        animator.update(&mut rig, 0.12);
+        animator.update(&mut rig, &library, 0.12);
         let mut run = animator.clone();
         let mut full = animator.clone();
         let mut legs = rig.clone();
         let mut body = rig.clone();
         full.upper_body_layer.disabled = true;
-        assert!(!full.start_upper_body_layer(&body, OSBasic1));
+        assert!(!full.start_upper_body_layer(&body, &library.rig.spine, OSBasic1));
         full.set_next_animation(OSBasic1);
-        assert!(animator.start_upper_body_layer(&rig, OSBasic1));
+        assert!(animator.start_upper_body_layer(&rig, &library.rig.spine, OSBasic1));
         animator.set_next_animation(OSBasic1);
         let anchor = anchor.unwrap();
-        let parent = animator.animations[&Run]
-            .model_animation_join
+        let parent = library
+            .bones
             .iter()
             .position(|bone| bone.name == "Lowerarm_R")
             .unwrap();
@@ -252,9 +262,9 @@ mod tests {
         };
         let mut saw_hit = false;
         for _ in 0..120 {
-            animator.update(&mut rig, dt);
-            run.update(&mut legs, dt);
-            full.update(&mut body, dt);
+            animator.update(&mut rig, &library, dt);
+            run.update(&mut legs, &library, dt);
+            full.update(&mut body, &library, dt);
             assert_eq!(animator.root_motion_state.active_source, None);
             for bone in &rig.children {
                 if bone.name.starts_with("Thigh") {
@@ -279,8 +289,8 @@ mod tests {
         assert!(saw_hit);
         animator.set_next_animation(Run);
         for _ in 0..12 {
-            animator.update(&mut rig, dt);
-            run.update(&mut legs, dt);
+            animator.update(&mut rig, &library, dt);
+            run.update(&mut legs, &library, dt);
         }
         assert!(animator.upper_body_layer.swing.is_none());
         assert_eq!(

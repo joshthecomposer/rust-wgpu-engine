@@ -203,15 +203,16 @@ impl SoundManager {
         self.set_listener_attributes(camera, dt);
         self.update_entity_continuous_sounds(em, ps, dt);
 
+        self.update_fmod();
+    }
+
+    fn update_fmod(&self) {
         unsafe {
             let result = FMOD_Studio_System_Update(self.fmod_system);
             if result != 0 {
                 eprintln!("FMOD update failed with error code {}", result);
             }
         }
-
-        //let count = self.get_instance_count(SoundType::Footstep);
-        //dbg!(count);
     }
 
     // pub fn get_instance_count(&self, sound_type: SoundType) -> Option<i32> {
@@ -473,13 +474,13 @@ impl SoundManager {
     }
 
     pub fn stop_sound(&mut self, sound_type: &SoundType) {
-        if let Some(instance) = self.active_sounds.get(sound_type) {
+        if let Some(instance) = self.active_sounds.remove(sound_type) {
             unsafe {
                 FMOD_Studio_EventInstance_Stop(
-                    *instance,
+                    instance,
                     super::fmod::FMOD_STUDIO_STOP_MODE::FMOD_STUDIO_STOP_IMMEDIATE,
                 );
-                FMOD_Studio_EventInstance_Release(*instance);
+                FMOD_Studio_EventInstance_Release(instance);
             }
         }
     }
@@ -857,4 +858,23 @@ impl SoundManager {
     }
 
     pub fn set_master_volume(&mut self, _sound_type: &SoundType) {}
+}
+
+impl SoundManager {
+    pub fn stop_world_sounds(&mut self) {
+        for id in self.active_3d_sounds.keys().copied().collect::<Vec<_>>() {
+            self.cleanup_entity_sounds(id);
+        }
+        for sound in self.active_sounds.keys().cloned().collect::<Vec<_>>() {
+            self.stop_sound(&sound);
+        }
+
+        // Submit stop commands even when returning to the title suspends game updates.
+        #[cfg(all(
+            feature = "native_audio",
+            any(target_os = "macos", target_os = "windows"),
+            not(target_arch = "wasm32")
+        ))]
+        self.update_fmod();
+    }
 }

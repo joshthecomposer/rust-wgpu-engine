@@ -307,10 +307,79 @@ impl Renderer {
         );
     }
 
+    fn begin_frame(
+        &self,
+    ) -> Option<(
+        wgpu::SurfaceTexture,
+        wgpu::TextureView,
+        wgpu::CommandEncoder,
+    )> {
+        let output = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
+            wgpu::CurrentSurfaceTexture::Suboptimal(surface_texture) => {
+                self.surface.configure(&self.device, &self.config);
+                surface_texture
+            }
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => {
+                // Skip this frame
+                return None;
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.device, &self.config);
+                return None;
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                // You could recreate the devices and all resources
+                // created with it here, but we'll just bail
+                panic!("Lost device");
+            }
+        };
+
+        let surface_view = output.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.surface_view_format),
+            ..Default::default()
+        });
+
+        let encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Render encoder"),
+            });
+
+        Some((output, surface_view, encoder))
+    }
+
+    pub fn render_ui_only(&self, ui: &crate::ui::game_new::UiRenderer) {
+        let Some((output, surface_view, mut encoder)) = self.begin_frame() else {
+            return;
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("menu pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &surface_view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            ui.render(&mut pass);
+        }
+        self.queue.submit(std::iter::once(encoder.finish()));
+        output.present();
+    }
+
     pub fn render_world(
         &mut self,
         camera: &Camera,
         em: &EntityManager,
+        assets: &crate::world::WorldAssets,
         alpha: f32,
         lights: &Lights,
         particles: &mut ParticleSystem,
@@ -318,6 +387,7 @@ impl Renderer {
         self.render_world_with_overlay(
             camera,
             em,
+            assets,
             alpha,
             lights,
             particles,
@@ -329,6 +399,7 @@ impl Renderer {
         &mut self,
         camera: &Camera,
         em: &EntityManager,
+        assets: &crate::world::WorldAssets,
         alpha: f32,
         lights: &Lights,
         particles: &mut ParticleSystem,
@@ -357,6 +428,7 @@ impl Renderer {
         self.static_model.prepare(
             &self.queue,
             em,
+            assets,
             alpha,
             &mut self.world_draws.static_scratch,
             &mut static_batches,
@@ -364,6 +436,7 @@ impl Renderer {
         self.animated_model.prepare(
             &self.queue,
             em,
+            assets,
             self.alignment,
             alpha,
             &mut animated_batches,
@@ -384,39 +457,9 @@ impl Renderer {
             self.gizmo.prepare(&self.device, &self.queue, em, alpha);
         }
 
-        let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(surface_texture) => surface_texture,
-            wgpu::CurrentSurfaceTexture::Suboptimal(surface_texture) => {
-                self.surface.configure(&self.device, &self.config);
-                surface_texture
-            }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => {
-                // Skip this frame
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface.configure(&self.device, &self.config);
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                // You could recreate the devices and all resources
-                // created with it here, but we'll just bail
-                panic!("Lost device");
-            }
+        let Some((output, surface_view, mut encoder)) = self.begin_frame() else {
+            return;
         };
-
-        let surface_view = output.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.surface_view_format),
-            ..Default::default()
-        });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Render encoder"),
-            });
 
         {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

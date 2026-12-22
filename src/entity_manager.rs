@@ -14,13 +14,7 @@ use winit::keyboard::KeyCode;
 
 use crate::{
     abilities::{AbilitiesConfig, WeaponAbilities, WeaponPoolsConfig},
-    animation::{
-        self,
-        animation::Animation,
-        animator::{Animator, RootMotionState},
-        skellington::Bone,
-    },
-    assets,
+    animation::{animation::Animation, animator::Animator, skellington::Bone},
     command_buffer::{CommandBuffer, EcsAction, ImpulseKind},
     config::{
         entity_config::{
@@ -44,9 +38,9 @@ use crate::{
     sound::sound_manager::{ContinuousSound, OneShot, SoundManager},
     sparse_set::SparseSet,
     state_machines::enemy::enemy_behavior_tree::{self, BehaviorTree},
-    terrain::{self, Terrain},
     util::constants::{GRAVITY, GROUP_PLAYER},
-    wgpu_backend::{data_loader, model::Model, render_context::RenderContext},
+    wgpu_backend::model::Model,
+    world::{ModelId, WorldAssets},
 };
 
 pub struct EntityManager {
@@ -78,7 +72,7 @@ pub struct EntityManager {
     pub item_bones: SparseSet<ItemBones>,
     pub factions: SparseSet<String>,
     pub entity_types: SparseSet<String>,
-    pub models: SparseSet<Model>,
+    pub model_ids: SparseSet<ModelId>,
     pub animators: SparseSet<Animator>,
     pub pending_deaths: Vec<usize>,
     pub ragdolls: SparseSet<crate::ragdoll::Active>,
@@ -130,7 +124,6 @@ pub struct EntityManager {
 
     // we pull from these to spawn entities.
     pub entity_type_register: HashMap<String, EntityTypeHelper>,
-    pub entity_model_pool: HashMap<String, Model>,
     pub faction_register: HashSet<String>,
 
     /// Ability definitions (loaded from config).
@@ -146,11 +139,8 @@ pub struct EntityManager {
 }
 
 impl EntityManager {
-    pub fn new(max_entities: usize, rdr_ctx: &RenderContext) -> Self {
-        let mut entity_type_register =
-            EntityConfig::load_from_file("config/entity_config.json").entity_types;
-        let entity_model_pool =
-            Self::populate_entity_model_pool(&mut entity_type_register, rdr_ctx);
+    pub fn new(max_entities: usize, assets: &WorldAssets) -> Self {
+        let entity_type_register = assets.entity_types.clone();
         let wd = WorldData::load_from_file("config/world_data.json");
 
         let mut weapon_anim_map =
@@ -180,7 +170,7 @@ impl EntityManager {
             item_bones: SparseSet::with_capacity(max_entities),
             factions: SparseSet::with_capacity(max_entities),
             entity_types: SparseSet::with_capacity(max_entities),
-            models: SparseSet::with_capacity(max_entities),
+            model_ids: SparseSet::with_capacity(max_entities),
             animators: SparseSet::with_capacity(max_entities),
             skellingtons: SparseSet::with_capacity(max_entities),
             rotators: SparseSet::with_capacity(max_entities),
@@ -221,7 +211,6 @@ impl EntityManager {
 
             pending_deaths: Vec::new(),
             ragdolls: SparseSet::with_capacity(max_entities),
-            entity_model_pool,
             entity_type_register,
             faction_register: FactionsConfig::load_from_file("config/factions_config.json")
                 .factions,
@@ -238,43 +227,7 @@ impl EntityManager {
         }
     }
 
-    pub fn populate_entity_model_pool(
-        data: &mut HashMap<String, EntityTypeHelper>,
-        rdr_ctx: &RenderContext,
-    ) -> HashMap<String, Model> {
-        let mut register = HashMap::new();
-
-        for (k, v) in data.iter_mut() {
-            // Some entity types are meshless (gizmo-only) and intentionally have an empty mesh path.
-            if v.mesh_path.is_empty() {
-                continue;
-            }
-
-            // Skinned meshes need `model_animation_join` (bone name ↔ index map) while parsing VERT
-            // weights. Passing `Animation::default()` leaves the map empty ⇒ every vertex keeps
-            // bone_id -1 and the shader never applies bone matrices (T-pose).
-            let model = if let Some(bone_path) = v.bone_path.as_ref().filter(|p| !p.is_empty()) {
-                let wb = v.item_bones.as_ref().map(|b| b.rh.as_str());
-                let (root, animator, _, _) = data_loader::import_bone_data(bone_path, false, wb);
-                v.ragdoll =
-                    Some(crate::ragdoll::Definition::build(&root, v.scale_correction, &animator.rig).into());
-                let skin_anim = animator
-                    .animations
-                    .values()
-                    .next()
-                    .expect("bone_path set but skeleton file contained no ANIMATION clips");
-                data_loader::import_model_data(&v.mesh_path, skin_anim, rdr_ctx)
-            } else {
-                data_loader::import_model_data(&v.mesh_path, &Animation::default(), rdr_ctx)
-            };
-
-            register.insert(k.to_string(), model);
-        }
-
-        register
-    }
-
-    pub fn populate_entity_data(&mut self, ps: &mut PhysicsState, rdr_ctx: &RenderContext) {
+    pub fn populate_entity_data(&mut self, ps: &mut PhysicsState, assets: &WorldAssets) {
         let data = self.serializable_world_data.clone();
 
         for instance in data.entities.iter() {
@@ -287,18 +240,23 @@ impl EntityManager {
                         self.create_meshless_entity(instance);
                     }
                     _ => {
-                        let parent_id = self.create_mesh_entity(instance, ps);
-                        self.populate_inventory(parent_id, &instance, ps);
+                        let parent_id = self.create_mesh_entity(instance, ps, assets);
+                        self.populate_inventory(parent_id, &instance, ps, assets);
                     }
                 }
             }
         }
 
-        load_terrain(self, ps, rdr_ctx);
+        spawn_terrain(self, ps, assets);
     }
 
-    pub fn create_weapon(&mut self, instance: &EntityInstance, ps: &mut PhysicsState) -> usize {
-        let weapon_id = self.create_mesh_entity(instance, ps);
+    pub fn create_weapon(
+        &mut self,
+        instance: &EntityInstance,
+        ps: &mut PhysicsState,
+        assets: &WorldAssets,
+    ) -> usize {
+        let weapon_id = self.create_mesh_entity(instance, ps, assets);
         self.hitsets.insert(weapon_id, HashSet::new());
 
         let abilities = WeaponAbilities::generate(
@@ -325,10 +283,11 @@ impl EntityManager {
         parent_id: usize,
         instance: &EntityInstance,
         ps: &mut PhysicsState,
+        assets: &WorldAssets,
     ) {
         if let Some(weapons_list) = &instance.weapons {
             for weapon in weapons_list.iter() {
-                let weapon_id = self.create_weapon(weapon, ps);
+                let weapon_id = self.create_weapon(weapon, ps, assets);
 
                 self.owners.insert(weapon_id, parent_id);
 
@@ -355,7 +314,8 @@ impl EntityManager {
                                 "FireStaff" | "IceStaff" | "Staff" => "ranged",
                                 other => panic!("Missing enemy behavior tree for {other}"),
                             };
-                            self.behavior_trees.insert(parent_id, BehaviorTree::new(profile));
+                            self.behavior_trees
+                                .insert(parent_id, BehaviorTree::new(profile));
                         }
 
                         self.active_items.insert(
@@ -491,6 +451,7 @@ impl EntityManager {
         source_id: usize,
         weapon_id: usize,
         ps: &mut PhysicsState,
+        assets: &WorldAssets,
     ) -> Option<usize> {
         self.next_entity_id += 1;
         let projectile_id = self.next_entity_id;
@@ -513,13 +474,14 @@ impl EntityManager {
             EntityInstance::new("SphereProjectile".to_string(), *origin, Quat::IDENTITY);
         instance.faction = Some("Projectile".to_string());
 
-        Some(self.create_mesh_entity(&instance, ps))
+        Some(self.create_mesh_entity(&instance, ps, assets))
     }
 
     pub fn create_mesh_entity(
         &mut self,
         instance: &EntityInstance,
         ps: &mut PhysicsState,
+        assets: &WorldAssets,
     ) -> usize {
         let parent_id = self.next_entity_id;
 
@@ -646,60 +608,19 @@ impl EntityManager {
         };
         self.transforms.insert(parent_id, transform.clone());
 
-        // CHECK FORBONES
-        let model = if let (Some(bone_path), Some(anim_props)) =
-            (&archetype.bone_path, &archetype.animation_properties)
+        let model_id = assets.model_id(&instance.entity_type);
+        self.model_ids.insert(parent_id, model_id);
+        let asset = assets.model(model_id);
+
+        if let (Some(template), Some(anim_props)) =
+            (asset.animation.as_ref(), &archetype.animation_properties)
         {
-            //let (skellington, mut animator, animation) =
-            //animation::animation::import_bone_data(bone_path, false);
-            let (skellington, mut animator, animation) = if let Some(already_type) = self
-                .entity_types
-                .iter()
-                .find(|e| *e.value() == instance.entity_type && !self.ragdolls.contains(e.key()))
-                .map(|e| e.key())
-            {
-                let skell = self.skellingtons.get(already_type).unwrap().clone();
-                let animator = self.animators.get(already_type).unwrap().clone();
-                let animation = animator.animations.iter().next().unwrap().1.clone();
-
-                if let Some(ib) = self.item_bones.get(already_type).cloned() {
-                    self.item_bones.insert(parent_id, ib);
-                }
-
-                (skell, animator, animation)
-            } else {
-                let b = if let Some(b) = &archetype.item_bones {
-                    Some(b.rh.as_str())
-                } else {
-                    None
-                };
-
-                let (skell, mut animator, animation, rh_bone_id) =
-                    data_loader::import_bone_data(bone_path, false, b);
-
-                if let Some(_) = &archetype.item_bones {
-                    if rh_bone_id.is_some() {
-                        self.item_bones.insert(
-                            parent_id,
-                            ItemBones {
-                                rh: rh_bone_id.unwrap(),
-                                lh: 0,
-                            },
-                        );
-                    }
-                }
-
-                if let Some(bone) = &archetype.root_bone {
-                    animator.root_motion_state = RootMotionState {
-                        root_bone: bone.clone(),
-                        last_root_pos: None,
-                        frame_root_delta: Vec3::ZERO,
-                        active_source: None,
-                    };
-                }
-
-                (skell, animator, animation)
-            };
+            let mut animator = template.animator.clone();
+            self.skellingtons
+                .insert(parent_id, template.skeleton.clone());
+            if let Some(bones) = &template.item_bones {
+                self.item_bones.insert(parent_id, bones.clone());
+            }
 
             for prop in anim_props {
                 if let Some(anim) = animator.animations.get_mut(&prop.name) {
@@ -747,14 +668,6 @@ impl EntityManager {
                 }
             }
 
-            let model = self
-                .entity_model_pool
-                .iter()
-                .find(|m| *m.0 == instance.entity_type)
-                .unwrap()
-                .1
-                .clone();
-
             let rotator = Rotator {
                 cur_rot: instance.rotation,
                 next_rot: instance.rotation,
@@ -765,27 +678,8 @@ impl EntityManager {
             animator.set_next_animation(AnimationType::Idle);
 
             self.animators.insert(parent_id, animator);
-            self.skellingtons.insert(parent_id, skellington);
-            self.models.insert(parent_id, model.clone());
             self.rotators.insert(parent_id, rotator);
-
-            model
-        } else {
-            let model = self
-                .entity_model_pool
-                .iter()
-                .find(|m| *m.0 == instance.entity_type)
-                .unwrap()
-                .1
-                .clone();
-
-            self.models.insert(parent_id, model.clone());
-
-            model
-        };
-
-        self.entity_types
-            .insert(parent_id, instance.entity_type.clone());
+        }
 
         self.prev_transforms.insert(parent_id, transform);
         self.entity_types
@@ -828,10 +722,17 @@ impl EntityManager {
                 );
             }
             HitboxShape::BoundingBox => {
-                self.create_bounding_hitbox(&model, position, scale, rotation, parent_id, ps);
+                self.create_bounding_hitbox(&asset.model, position, scale, rotation, parent_id, ps);
             }
             HitboxShape::Mesh => {
-                self.create_mesh_based_hitbox(&model, position, scale, rotation, parent_id, ps);
+                self.create_mesh_based_hitbox(
+                    &asset.model,
+                    position,
+                    scale,
+                    rotation,
+                    parent_id,
+                    ps,
+                );
             }
             HitboxShape::Sphere { r } => {
                 self.create_sphere_hitbox(r, position, scale, parent_id, ps)
@@ -1417,7 +1318,7 @@ impl EntityManager {
             // -----------------------------
             self.factions.remove(id);
             self.entity_types.remove(id);
-            self.models.remove(id);
+            self.model_ids.remove(id);
             self.animators.remove(id);
             self.skellingtons.remove(id);
             self.rotators.remove(id);
@@ -1552,40 +1453,17 @@ impl EntityManager {
         result
     }
 
-    pub fn get_modeled_static_ids_by_type(&self) -> HashMap<String, Vec<usize>> {
-        let mut map: HashMap<String, Vec<usize>> = HashMap::new();
-
-        for entry in self.entity_types.iter() {
-            let id = entry.key();
-            let ty = &entry.value;
-
-            // Skinned entities are drawn only in the animated pass; drawing them again as
-            // "static" instanced batches causes duplicate geometry → z-fighting / flashing.
-            if self.skellingtons.get(id).is_some() {
-                continue;
+    pub fn static_batches(&self) -> HashMap<ModelId, Vec<usize>> {
+        let mut batches = HashMap::new();
+        for entry in self.model_ids.iter() {
+            if !self.skellingtons.contains(entry.key()) {
+                batches
+                    .entry(*entry.value())
+                    .or_insert_with(Vec::new)
+                    .push(entry.key());
             }
-
-            map.entry(ty.clone()).or_default().push(id);
         }
-
-        map
-    }
-
-    pub fn get_animated_ids_by_type(&self) -> HashMap<String, Vec<usize>> {
-        let mut map: HashMap<String, Vec<usize>> = HashMap::new();
-
-        for entry in self.entity_types.iter() {
-            let id = entry.key();
-            let ty = &entry.value;
-
-            if self.skellingtons.get(id).is_none() {
-                continue;
-            }
-
-            map.entry(ty.clone()).or_default().push(id);
-        }
-
-        map
+        batches
     }
 
     pub fn get_all_orphaned_weapon_ids(&self) -> Vec<usize> {
@@ -2004,29 +1882,11 @@ pub fn glam_to_nalgebra_quat(q: Quat) -> UnitQuaternion<f32> {
     UnitQuaternion::from_quaternion(nalgebra::Quaternion::new(q.w, q.x, q.y, q.z))
 }
 
-pub fn load_terrain(
+fn spawn_terrain(
     entity_manager: &mut EntityManager,
     physics_state: &mut PhysicsState,
-    rdr_ctx: &RenderContext,
+    assets: &WorldAssets,
 ) {
-    //let path = "resources/textures/brushes/301B1.png";
-    //let path = "resources/textures/brushes/testing.png";
-    //let path = "resources/textures/brushes/mountain.png";
-    //let path = "resources/textures/brushes/blendertest.png";
-    let path = "resources/textures/small_terrain.png";
-    let img = assets::load_image(path)
-        .expect("Failed to load terrain image")
-        .to_luma8();
-    let (width, height) = img.dimensions();
-    let y_amplitude = 2.5;
-    let mut terrain = Terrain::from_height_map(y_amplitude, width, height, &img);
-    //let mut terrain = Terrain::from_height_map("resources/textures/solid-black-100-100.png");
-    //let mut terrain = Terrain::from_height_map("resources/textures/brushes/NvF5e.jpg");
-    //let mut terrain = Terrain::from_height_map("resources/textures/brushes/big_spot.jpeg");
-    //let mut terrain = Terrain::from_height_map("resources/textures/brushes/2000.png");
-
-    let model = terrain.into_model(rdr_ctx);
-
     let terrain_trans = Transform {
         position: Vec3::splat(0.0),
         rotation: Quat::IDENTITY,
@@ -2052,52 +1912,17 @@ pub fn load_terrain(
     let iso: Isometry<f32> = (terrain_trans.position, terrain_trans.rotation).into();
     let body = RigidBodyBuilder::fixed().position(iso).build();
 
-    // Process vertices into arrays
-    //let vertices: Vec<Point3<f32>> = model.vertices
-    //    .iter()
-    //    .map(|v| v.position.into())
-    //    .collect();
-    //
-    //let indices: Vec<[u32; 3]> = model.indices
-    //    .chunks(3)
-    //    .map(|chunk| [chunk[0], chunk[1], chunk[2]])
-    //    .collect();
-
-    //let (heights, nrows, ncols) = Terrain::heights_from_image(y_amplitude, &img, width, height);
-
-    //let terrain_collider = ColliderBuilder::trimesh(vertices, indices).unwrap();
-    //let terrain_collider = ColliderBuilder::trimesh(vertices, indices).unwrap();
-    //let terrain_collider = ColliderBuilder::heightfield(
-    //    heights,
-    //    Vector3::new((ncols - 1) as f32, 1.0, (nrows - 1) as f32)
-    //).build();
-    // let terrain_collider = ColliderBuilder::cuboid(50.0, 0.5, 50.0).build();
-
     let body_handle = physics_state.rigid_body_set.insert(body);
-    //let collider_handle = physics_state.collider_set.insert_with_parent(
-    //    terrain_collider,
-    //    body_handle,
-    //    &mut physics_state.rigid_body_set,
-    //);
-    terrain::insert_chunked_terrain_colliders(
-        &model,
-        width,
-        height,
-        128,
-        128, // how big is each chunk
-        body_handle,
-        &mut physics_state.collider_set,
-        &mut physics_state.rigid_body_set,
-    );
-
-    //entity_manager.physics_handles.insert(entity_manager.next_entity_id, PhysicsHandle {
-    //    rigid_body: body_handle,
-    //    collider: collider_handle,
-    //});
+    for collider in &assets.terrain_colliders {
+        physics_state.collider_set.insert_with_parent(
+            collider.clone(),
+            body_handle,
+            &mut physics_state.rigid_body_set,
+        );
+    }
 
     entity_manager
-        .models
-        .insert(entity_manager.next_entity_id, model);
-
+        .model_ids
+        .insert(entity_manager.next_entity_id, assets.terrain);
     entity_manager.next_entity_id += 1;
 }

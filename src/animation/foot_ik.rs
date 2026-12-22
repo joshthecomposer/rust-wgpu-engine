@@ -130,7 +130,12 @@ fn apply(bone: &mut Bone, skin: &mut [Mat4], inherited: Mat4, changes: &[[(usize
     }
 }
 
-pub fn update(em: &mut EntityManager, ps: &PhysicsState, dt: f32) {
+pub fn update(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    ps: &PhysicsState,
+    dt: f32,
+) {
     for entry in em.skellingtons.iter_mut() {
         let id = entry.key();
         if em.ragdolls.contains(id) {
@@ -157,7 +162,8 @@ pub fn update(em: &mut EntityManager, ps: &PhysicsState, dt: f32) {
         ) else {
             continue;
         };
-        let (Some(pelvis), Some(chains)) = (animator.rig.pelvis, animator.rig.legs) else {
+        let rig = &assets.animation(*em.model_ids.get(id).unwrap()).library.rig;
+        let (Some(pelvis), Some(chains)) = (rig.pelvis, rig.legs) else {
             continue;
         };
         let Some(root) = subtree(entry.value_mut(), pelvis) else {

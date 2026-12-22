@@ -6,7 +6,12 @@ use crate::{
     enums_types::AnimationType,
 };
 
-pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
+pub fn update(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    cmds: &mut CommandBuffer,
+    dt: f32,
+) {
     let acmds = std::mem::take(&mut cmds.anim);
 
     for c in acmds {
@@ -124,7 +129,8 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
         let animator = em.animators.get_mut(entry.key()).unwrap();
         let skellington = entry.value_mut();
 
-        animator.update(skellington, dt);
+        let template = assets.animation(*em.model_ids.get(id).unwrap());
+        animator.update(skellington, &template.library, dt);
 
         let anim = animator.get_next_animation().unwrap();
 

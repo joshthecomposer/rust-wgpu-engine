@@ -33,6 +33,7 @@ impl EntityEditor {
         &mut self,
         ui: &mut Ui,
         em: &mut EntityManager,
+        assets: &crate::world::WorldAssets,
         ps: &mut PhysicsState,
         lm: &mut Lights,
         sm: &mut SoundManager,
@@ -282,7 +283,7 @@ impl EntityEditor {
                                 cleanup_timer: None,
                                 pickup_range: None,
                             };
-                            em.create_weapon(&instance, ps);
+                            em.create_weapon(&instance, ps, assets);
                             self.create_mode = false;
 
                             continue;
@@ -305,8 +306,8 @@ impl EntityEditor {
                             pickup_range: None,
                         };
 
-                        let parent_id = em.create_mesh_entity(&instance, ps);
-                        em.populate_inventory(parent_id, &instance, ps);
+                        let parent_id = em.create_mesh_entity(&instance, ps, assets);
+                        em.populate_inventory(parent_id, &instance, ps, assets);
                         self.create_mode = false;
                     }
                 }

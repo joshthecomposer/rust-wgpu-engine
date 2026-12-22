@@ -128,10 +128,6 @@ impl ApplicationHandler for App {
                     if let Some(game) = self.game.borrow_mut().as_mut() {
                         let now = self.start.elapsed_secs();
                         game.tick(now);
-                        #[cfg(not(target_arch = "wasm32"))]
-                        if game.should_quit {
-                            event_loop.exit();
-                        }
                     }
                 }
             }
@@ -221,9 +217,8 @@ impl ApplicationHandler for App {
         if let DeviceEvent::MouseMotion { delta } = event {
             // delta: (dx, dy) in f64
             let (dx, dy) = delta;
-            // only process camera input when not paused AND cursor is locked
             if let Some(game) = self.game.borrow_mut().as_mut() {
-                if !game.paused {
+                if game.is_playing() {
                     game.world.camera.process_mouse_input(dx, dy);
                 }
             }

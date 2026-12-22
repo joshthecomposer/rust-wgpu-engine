@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt;
 
 use crate::{
     animation::{
-        animation::Animation,
+        animation::{Animation, AnimationClip, AnimationLibrary},
         animator::Animator,
         skellington::{Bone, BoneJoinInfo, BoneTransformTrack},
     },
@@ -22,7 +22,7 @@ pub fn import_bone_data(
     file_path: &str,
     flip_180: bool,
     weapon_bone: Option<&str>,
-) -> (Bone, Animator, Animation, Option<usize>) {
+) -> (Bone, Animator, AnimationLibrary, Option<usize>) {
     let data = match assets::read_text(file_path) {
         Ok(data) => data,
         Err(_) => panic!("{}", file_path),
@@ -102,26 +102,19 @@ pub fn import_bone_data(
     // ============================================================
     lines = data.lines();
     let mut animation = Animation::default();
+    let mut tracks = Vec::new();
     let mut current_anim_str = "";
-
-    // Get gpu bone info to use for later to gather a final matrix array
-    let mut model_animation_join = vec![];
-
-    for b in &bones_no_children {
-        model_animation_join.push(BoneJoinInfo {
-            name: b.name.clone(),
-            // offset: b.offset,
-        });
-
-        animation.current_pose.push(b.offset);
-        assert!(model_animation_join[b.id as usize].name == b.name);
-        assert!(model_animation_join.len() == animation.current_pose.len());
-
-        // T pose
-    }
-
+    let mut library = AnimationLibrary {
+        bones: bones_no_children
+            .iter()
+            .map(|b| BoneJoinInfo {
+                name: b.name.clone(),
+            })
+            .collect(),
+        rig: crate::animation::humanoid::HumanoidRig::resolve(&bone),
+        clips: Default::default(),
+    };
     let mut animator = Animator::new();
-    animator.rig = crate::animation::humanoid::HumanoidRig::resolve(&bone).into();
     let mut ticks_per_second = 0.0;
 
     // THis assumes we always have ANIMATION_DATA after bone data.
@@ -139,42 +132,17 @@ pub fn import_bone_data(
             "ANIMATION_NAME:" => {
                 dbg!(&parts);
                 if !current_anim_str.is_empty() {
-                    // Save the previous animation before creating a new one
-                    animation.model_animation_join = model_animation_join.clone();
-                    animation.ticks_per_second = ticks_per_second;
-
-                    if current_anim_str == "Death"
-                        || current_anim_str == "Slash"
-                        || current_anim_str == "Slash2"
-                        || current_anim_str == "DashF"
-                        || current_anim_str == "Jump"
-                        || current_anim_str == "Flinch"
-                        || current_anim_str == "Block"
-                        || current_anim_str == "Basic1"
-                        || current_anim_str == "Basic2"
-                        || current_anim_str == "Basic3"
-                        || current_anim_str == "Freefall"
-                        || current_anim_str == "OSBasic1"
-                        || current_anim_str == "OSBasic2"
-                        || current_anim_str == "OSBasic3"
-                        || current_anim_str == "Roll"
-                        || current_anim_str == "Stagger"
-                        || current_anim_str == "Stabby"
-                        || current_anim_str == "Spin2Win"
-                    {
-                        println!("Found {}, setting looping to false", &current_anim_str);
-                        animation.looping = false;
-                    }
-
-                    animator.animations.insert(
-                        AnimationType::from_str(current_anim_str).unwrap(),
-                        animation.clone(),
+                    store_clip(
+                        &mut library,
+                        &mut animator,
+                        current_anim_str,
+                        animation,
+                        tracks,
+                        ticks_per_second,
                     );
                 }
-
                 animation = Animation::default();
-                animation.bone_transforms =
-                    vec![BoneTransformTrack::default(); bone_count as usize];
+                tracks = vec![BoneTransformTrack::default(); bone_count as usize];
                 current_anim_str = parts[1].trim();
 
                 dbg!(&current_anim_str);
@@ -188,11 +156,7 @@ pub fn import_bone_data(
             "TIMESTAMP:" => {
                 let time_stamp = parts[1].parse().unwrap();
 
-                // let mut skipped_bones = HashSet::new();
-
-                for i in 0..bone_count {
-                    let track = &mut animation.bone_transforms[i as usize];
-
+                for (i, track) in tracks.iter_mut().enumerate() {
                     let mut position = parse_vec3(lines.next().unwrap());
                     let mut rotation = parse_quat(lines.next().unwrap());
                     rotation = rotation.normalize();
@@ -224,101 +188,95 @@ pub fn import_bone_data(
         }
     }
 
-    animation.model_animation_join = model_animation_join.clone();
-    animation.ticks_per_second = ticks_per_second;
-
-    animator.set_current_animation(AnimationType::from_str(current_anim_str).unwrap());
-    animator.set_next_animation(AnimationType::from_str(current_anim_str).unwrap());
-    animator.animations.insert(
-        AnimationType::from_str(current_anim_str).unwrap(),
-        animation.clone(),
+    let last = AnimationType::from_str(current_anim_str).unwrap();
+    store_clip(
+        &mut library,
+        &mut animator,
+        current_anim_str,
+        animation,
+        tracks,
+        ticks_per_second,
     );
-
-    if !current_anim_str.is_empty() {
-        animation.model_animation_join = model_animation_join.clone();
-        animation.ticks_per_second = ticks_per_second;
-
-        if current_anim_str == "Death"
-            || current_anim_str == "Slash"
-            || current_anim_str == "Slash2"
-            || current_anim_str == "DashF"
-            || current_anim_str == "Flinch"
-            || current_anim_str == "Jump"
-            || current_anim_str == "Block"
-            || current_anim_str == "Basic1"
-            || current_anim_str == "Basic2"
-            || current_anim_str == "Basic3"
-            || current_anim_str == "Freefall"
-            || current_anim_str == "OSBasic1"
-            || current_anim_str == "OSBasic2"
-            || current_anim_str == "OSBasic3"
-            || current_anim_str == "Roll"
-            || current_anim_str == "Stagger"
-            || current_anim_str == "Stabby"
-            || current_anim_str == "Spin2Win"
-        {
-            println!("Found {}, setting looping to false", &current_anim_str);
-            animation.looping = false;
-        }
-
-        animator.animations.insert(
-            AnimationType::from_str(current_anim_str).unwrap(),
-            animation.clone(),
-        );
-    }
-
-    for (_, animation) in animator.animations.iter_mut() {
-        for track in animation.bone_transforms.iter_mut() {
-            if !track.positions.is_empty() {
-                track.positions.remove(0);
-                track.position_timestamps.remove(0);
-                track.rotations.remove(0);
-                track.rotation_timestamps.remove(0);
-                track.scales.remove(0);
-                track.scale_timestamps.remove(0);
-            }
-
-            // The exporter includes a frame-zero bind sample which is removed
-            // above. Rebase the retained keys so playback begins immediately
-            // instead of holding the first pose until its old timestamp.
-            if let Some(start) = track.position_timestamps.first().copied() {
-                for timestamp in &mut track.position_timestamps {
-                    *timestamp -= start;
-                }
-            }
-            if let Some(start) = track.rotation_timestamps.first().copied() {
-                for timestamp in &mut track.rotation_timestamps {
-                    *timestamp -= start;
-                }
-            }
-            if let Some(start) = track.scale_timestamps.first().copied() {
-                for timestamp in &mut track.scale_timestamps {
-                    *timestamp -= start;
-                }
-            }
-        }
-
-        let rebased_duration = animation
-            .bone_transforms
-            .iter()
-            .filter_map(|track| track.position_timestamps.last().copied())
-            .fold(0.0_f32, f32::max);
-        if rebased_duration > 0.0 {
-            animation.duration = rebased_duration;
-        }
-    }
-
-    for b in &bones_no_children {
-        let t = &animation.bone_transforms[b.id as usize];
-        if t.positions.is_empty() || t.rotations.is_empty() || t.scales.is_empty() {
-            eprintln!("WARN: empty track for bone {:?}", b.name);
-        }
-    }
-
-    (bone, animator, animation, rh_bone_id)
+    animator.set_current_animation(last);
+    (bone, animator, library, rh_bone_id)
 }
 
-pub fn import_model_data(file_path: &str, animation: &Animation, rdr_ctx: &RenderContext) -> Model {
+fn store_clip(
+    library: &mut AnimationLibrary,
+    animator: &mut Animator,
+    name: &str,
+    mut animation: Animation,
+    mut tracks: Vec<BoneTransformTrack>,
+    ticks_per_second: f32,
+) {
+    let key = AnimationType::from_str(name).unwrap();
+    animation.ticks_per_second = ticks_per_second;
+    animation.looping = !matches!(
+        name,
+        "Death"
+            | "Slash"
+            | "Slash2"
+            | "DashF"
+            | "Jump"
+            | "Flinch"
+            | "Block"
+            | "Basic1"
+            | "Basic2"
+            | "Basic3"
+            | "Freefall"
+            | "OSBasic1"
+            | "OSBasic2"
+            | "OSBasic3"
+            | "Roll"
+            | "Stagger"
+            | "Stabby"
+            | "Spin2Win"
+    );
+    for track in &mut tracks {
+        if !track.positions.is_empty() {
+            track.positions.remove(0);
+            track.position_timestamps.remove(0);
+            track.rotations.remove(0);
+            track.rotation_timestamps.remove(0);
+            track.scales.remove(0);
+            track.scale_timestamps.remove(0);
+        }
+
+        // The exporter includes a frame-zero bind sample which is removed
+        // above. Rebase the retained keys so playback begins immediately
+        // instead of holding the first pose until its old timestamp.
+        if let Some(start) = track.position_timestamps.first().copied() {
+            for timestamp in &mut track.position_timestamps {
+                *timestamp -= start;
+            }
+        }
+        if let Some(start) = track.rotation_timestamps.first().copied() {
+            for timestamp in &mut track.rotation_timestamps {
+                *timestamp -= start;
+            }
+        }
+        if let Some(start) = track.scale_timestamps.first().copied() {
+            for timestamp in &mut track.scale_timestamps {
+                *timestamp -= start;
+            }
+        }
+    }
+    let duration = tracks
+        .iter()
+        .filter_map(|track| track.position_timestamps.last().copied())
+        .fold(0.0_f32, f32::max);
+    if duration > 0.0 {
+        animation.duration = duration;
+    }
+    library.clips.insert(key, AnimationClip { key, tracks });
+    animator.animations.insert(key, animation);
+}
+
+pub fn import_model_data(
+    file_path: &str,
+    bones: &[BoneJoinInfo],
+    rdr_ctx: &RenderContext,
+) -> Model {
     let data = assets::read_text(file_path).unwrap_or_else(|error| {
         panic!("Failed to read model file '{file_path}': {error}");
     });
@@ -417,7 +375,7 @@ pub fn import_model_data(file_path: &str, animation: &Animation, rdr_ctx: &Rende
 
                             let mut bone_id: i32 = -1;
 
-                            for (j, info) in animation.model_animation_join.iter().enumerate() {
+                            for (j, info) in bones.iter().enumerate() {
                                 if info.name == bone_name {
                                     bone_id = j as i32;
                                 }

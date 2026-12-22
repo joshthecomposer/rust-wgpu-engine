@@ -196,6 +196,7 @@ impl ImguiManager {
         sm: &mut SoundManager,
         camera: &Camera,
         em: &mut EntityManager,
+        assets: &crate::world::WorldAssets,
         ps: &mut PhysicsState,
         input: &mut InputState,
         particles: &mut ParticleSystem,
@@ -215,7 +216,7 @@ impl ImguiManager {
             // BUILD WINDOWS
             if camera.move_state == CameraState::Locked {
                 self.entity_editor
-                    .draw(ui, em, ps, lm, sm, input, &[width, height]);
+                    .draw(ui, em, assets, ps, lm, sm, input, &[width, height]);
                 self.particle_editor.draw(
                     ui,
                     em,

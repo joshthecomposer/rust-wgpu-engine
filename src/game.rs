@@ -11,7 +11,7 @@ use crate::command_buffer::CommandBuffer;
 use crate::config::game_config::GameConfig;
 use crate::config::sound_config::SoundConfig;
 use crate::config::Config;
-use crate::enums_types::{CameraState, CursorMode, SoundType};
+use crate::enums_types::{CameraState, CursorMode};
 use crate::input::{self, InputState};
 use crate::lights::DirLightUniform;
 use crate::physics::PhysicsState;
@@ -19,17 +19,17 @@ use crate::platform::Platform;
 use crate::sound::sound_manager::SoundManager;
 use crate::state_machines::state_machine_system;
 use crate::time::Time;
-//use crate::ui::game_new::parser::load_view_or_fallback;
+use crate::ui::game_new::parser::load_view;
 use crate::ui::game_new::views::game_hud::{GameHudView, PlayerHudData};
 use crate::ui::game_new::views::pause_menu_view::{PauseMenuUpdateContext, PauseMenuView};
-use crate::ui::game_new::{FontSystem, UiContext, UiRenderer};
+use crate::ui::game_new::{FontSystem, UiContext, UiRenderer, UiTree};
 #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
 use crate::ui::imgui::imgui_manager::ImguiManager;
 use crate::ui::message_queue::{MessageQueue, UiMessage};
 use crate::wgpu_backend::render_context::RenderContext;
 //use crate::ui::portrait_renderer::PortraitRenderer;
 use crate::wgpu_backend::renderer::Renderer;
-use crate::world::World;
+use crate::world::{World, WorldAssets};
 use crate::{
     damage_resolution_system, damage_volume_spawn_system, items, movement_system, physics,
     status_effect_system,
@@ -38,15 +38,23 @@ use crate::{projectile_system, toast};
 
 const UI_ENABLED: bool = true;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GamePhase {
+    Title,
+    Playing,
+}
+
 pub struct Game {
     time: Time, // delta time, alpha time, elapsed time
     pub platform: Platform,
     physics: PhysicsState,
+    assets: WorldAssets,
     pub world: World, // ECS, terrain, particles, sim
     renderer: Renderer,
     sound: SoundManager,
     pub input: InputState,
-    pub paused: bool,
+    phase: GamePhase,
+    paused: bool,
     cursor_mode: CursorMode,
     message_queue: MessageQueue,
     pause_menu: PauseMenuView,
@@ -55,7 +63,7 @@ pub struct Game {
     //gallery_ui: Option<UiTree>,
     custom_ui_renderer: UiRenderer,
     font_system: FontSystem,
-    pub should_quit: bool,
+    title_menu: UiTree,
     #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
     imgui_manager: Option<ImguiManager>,
     config: GameConfig,
@@ -89,8 +97,8 @@ impl Game {
             layout: &renderer.shared_layouts.texture,
         };
 
-        let mut world = World::new(&rdr_ctx);
-        world.ecs.populate_entity_data(&mut physics, &rdr_ctx);
+        let assets = WorldAssets::load(&rdr_ctx);
+        let world = World::new(&assets, &mut physics);
 
         let sound_config = SoundConfig::load_or_create_default("config/sound_config.json");
 
@@ -118,6 +126,9 @@ impl Game {
 
         let mut font_system = FontSystem::new();
 
+        let mut title_menu = load_view("resources/ui/title_menu.ron").expect("load title menu");
+        title_menu.set_screen_size(platform.fb_width as f32, platform.fb_height as f32);
+
         let mut pause_menu = PauseMenuView::new(&mut font_system);
         pause_menu.set_screen_size(platform.fb_width as f32, platform.fb_height as f32);
 
@@ -138,10 +149,12 @@ impl Game {
             platform,
             time,
             physics,
+            assets,
             world,
             renderer,
             sound,
             input: InputState::new(),
+            phase: GamePhase::Title,
             paused: false,
             cursor_mode: CursorMode::Hidden,
             message_queue: MessageQueue::new(),
@@ -151,7 +164,7 @@ impl Game {
             //gallery_ui,
             custom_ui_renderer,
             font_system,
-            should_quit: false,
+            title_menu,
             #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
             imgui_manager,
             config,
@@ -245,6 +258,7 @@ impl Game {
         self.renderer.resize(width, height);
         self.custom_ui_renderer
             .set_screen_size(width as f32, height as f32);
+        self.title_menu.set_screen_size(width as f32, height as f32);
         self.pause_menu.set_screen_size(width as f32, height as f32);
         self.game_hud.set_screen_size(width as f32, height as f32);
     }
@@ -261,6 +275,30 @@ impl Game {
             if cw != self.platform.fb_width || ch != self.platform.fb_height {
                 self.resize(cw, ch);
             }
+        }
+
+        if self.phase == GamePhase::Title {
+            self.platform.set_winit_cursor_mode(CursorMode::Normal);
+            self.time.accumulator = 0.0;
+            self.time.end_frame();
+            self.title_menu.layout(&mut self.font_system);
+            let mut ctx = UiContext {
+                input: &self.input,
+                messages: &mut self.message_queue,
+            };
+            self.title_menu.update(&mut ctx);
+            let play = ctx.is_click_start()
+                && self
+                    .title_menu
+                    .find_widget_mut("btn_play")
+                    .is_some_and(|button| button.rect().contains(ctx.mouse_pos()));
+            self.render();
+            self.input.update_ui();
+            if play {
+                self.input = InputState::new();
+                self.phase = GamePhase::Playing;
+            }
+            return;
         }
 
         // Mouse lock / cursor mode
@@ -311,6 +349,7 @@ impl Game {
                     CameraState::Third | CameraState::Locked => {
                         state_machine_system::update(
                             &mut self.world.ecs,
+                            &self.assets,
                             &mut self.input,
                             &mut self.command_buffer,
                             self.time.fixed_dt,
@@ -319,9 +358,10 @@ impl Game {
                     _ => (),
                 }
 
-                crate::ragdoll::activate(&mut self.world.ecs, &mut self.physics);
+                crate::ragdoll::activate(&mut self.world.ecs, &self.assets, &mut self.physics);
                 self.world.spawn_manager.update(
                     &mut self.world.ecs,
+                    &self.assets,
                     &mut self.physics,
                     self.time.fixed_dt,
                     self.config.spawn_system_enabled,
@@ -331,12 +371,14 @@ impl Game {
 
                 animation_system::update(
                     &mut self.world.ecs,
+                    &self.assets,
                     &mut self.command_buffer,
                     self.time.fixed_dt,
                 );
 
                 projectile_system::update(
                     &mut self.world.ecs,
+                    &self.assets,
                     &mut self.command_buffer,
                     &mut self.physics,
                     self.time.fixed_dt,
@@ -401,6 +443,7 @@ impl Game {
                 );
                 crate::animation::foot_ik::update(
                     &mut self.world.ecs,
+                    &self.assets,
                     &self.physics,
                     self.time.fixed_dt,
                 );
@@ -422,9 +465,13 @@ impl Game {
         self.input.update_ui();
     }
 
+    pub fn is_playing(&self) -> bool {
+        self.phase == GamePhase::Playing && !self.paused
+    }
+
     pub fn handle_window_event(&mut self, event: &WindowEvent) {
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
-        if UI_ENABLED {
+        if UI_ENABLED && self.phase == GamePhase::Playing {
             if let Some(imgui_manager) = &mut self.imgui_manager {
                 imgui_manager.handle_imgui_event(event);
             }
@@ -467,12 +514,15 @@ impl Game {
             }
 
             WindowEvent::CursorMoved { position, .. } => {
-                if !self.paused {
+                if self.is_playing() {
                     self.world.camera.process_mouse_input_movement(*position);
                 }
                 self.input.mouse_pos_current = glam::vec2(position.x as f32, position.y as f32);
             }
 
+            WindowEvent::MouseInput { state, button, .. } if !self.is_playing() => {
+                self.input.set_mouse_button(*button, *state);
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
                 let mouse_captured_by_imgui = self
@@ -509,6 +559,9 @@ impl Game {
                     },
                 ..
             } => {
+                if self.phase == GamePhase::Title {
+                    return;
+                }
                 if let PhysicalKey::Code(code) = physical_key {
                     let keycode: KeyCode = *code;
 
@@ -568,6 +621,15 @@ impl Game {
 
             _ => {}
         }
+    }
+
+    fn reset_world(&mut self) {
+        let mut physics = PhysicsState::new();
+        let world = World::new(&self.assets, &mut physics);
+        self.sound.stop_world_sounds();
+        self.world = world;
+        self.physics = physics;
+        self.command_buffer = CommandBuffer::default();
     }
 
     pub fn update(&mut self) {
@@ -635,47 +697,26 @@ impl Game {
 
         for msg in msgs.iter() {
             match msg {
-                UiMessage::WindowShouldClose => {
-                    self.should_quit = true;
+                UiMessage::QuitToTitle => {
+                    self.reset_world();
+                    self.phase = GamePhase::Title;
+                    self.paused = false;
+                    self.cursor_mode = CursorMode::Hidden;
+                    self.input = InputState {
+                        mouse_pos_current: self.input.mouse_pos_current,
+                        ..InputState::new()
+                    };
                 }
                 UiMessage::RenderStagedEmitters { do_it } => {
                     self.world.particles.render_staged_emitters = *do_it;
                 }
                 UiMessage::ReloadWorldData => {
-                    let rdr = RenderContext {
+                    self.assets = WorldAssets::load(&RenderContext {
                         device: &self.renderer.device,
                         queue: &self.renderer.queue,
                         layout: &self.renderer.shared_layouts.texture,
-                    };
-
-                    let mut world = World::new(&rdr);
-                    let mut physics = PhysicsState::new();
-
-                    world.ecs.populate_entity_data(&mut physics, &rdr);
-
-                    // Cleanup 3d sounds
-                    {
-                        let keys: Vec<usize> =
-                            self.sound.active_3d_sounds.keys().cloned().collect();
-
-                        for id in keys {
-                            self.sound.cleanup_entity_sounds(id);
-                        }
-                    }
-
-                    // Cleanup 2d sounds
-                    {
-                        let sounds: Vec<SoundType> =
-                            self.sound.active_sounds.keys().cloned().collect();
-
-                        for sound in sounds {
-                            self.sound.stop_sound(&sound);
-                        }
-                    }
-
-                    self.world = world;
-                    self.physics = physics;
-
+                    });
+                    self.reset_world();
                     toast!(
                         Success,
                         "World Reloaded",
@@ -738,7 +779,10 @@ impl Game {
         self.platform.window.as_ref().unwrap().request_redraw();
 
         self.custom_ui_renderer.begin();
-        if UI_ENABLED {
+        if self.phase == GamePhase::Title {
+            self.title_menu.layout(&mut self.font_system);
+            self.title_menu.render(&mut self.custom_ui_renderer);
+        } else if UI_ENABLED {
             if self.paused {
                 self.pause_menu.tree.render(&mut self.custom_ui_renderer);
             } else if self.show_in_game_hud() {
@@ -748,6 +792,11 @@ impl Game {
         self.custom_ui_renderer.end(&mut self.font_system);
         self.custom_ui_renderer
             .prepare(&self.renderer.device, &self.renderer.queue);
+
+        if self.phase == GamePhase::Title {
+            self.renderer.render_ui_only(&self.custom_ui_renderer);
+            return;
+        }
 
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
         let prepared_imgui = if let Some(imgui_manager) = &mut self.imgui_manager {
@@ -759,6 +808,7 @@ impl Game {
                 &mut self.sound,
                 &self.world.camera,
                 &mut self.world.ecs,
+                &self.assets,
                 &mut self.physics,
                 &mut self.input,
                 &mut self.world.particles,
@@ -777,6 +827,7 @@ impl Game {
             self.renderer.render_world_with_overlay(
                 &self.world.camera,
                 &self.world.ecs,
+                &self.assets,
                 self.time.alpha,
                 &self.world.lights,
                 &mut self.world.particles,
@@ -817,6 +868,7 @@ impl Game {
         self.renderer.render_world_with_overlay(
             &self.world.camera,
             &self.world.ecs,
+            &self.assets,
             self.time.alpha,
             &self.world.lights,
             &mut self.world.particles,

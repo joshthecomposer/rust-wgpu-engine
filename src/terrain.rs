@@ -4,9 +4,7 @@ use std::collections::HashMap;
 use glam::{vec2, vec3, Vec3, Vec4};
 use image::{ImageBuffer, Luma};
 use nalgebra::Point3;
-use rapier3d::prelude::{
-    ColliderBuilder, ColliderSet, InteractionGroups, RigidBodyHandle, RigidBodySet,
-};
+use rapier3d::prelude::{Collider, ColliderBuilder, InteractionGroups};
 use wgpu::util::DeviceExt;
 
 use crate::{
@@ -282,16 +280,14 @@ impl Terrain {
     // }
 }
 
-pub fn insert_chunked_terrain_colliders(
+pub fn build_terrain_colliders(
     model: &Model, // render mesh built from the heightmap
     width: u32,
     height: u32, // heightmap dimensions (verts laid out row-major)
     chunk_w: u32,
     chunk_h: u32,
-    body_handle: RigidBodyHandle,
-    colliders: &mut ColliderSet,
-    bodies: &mut RigidBodySet,
-) {
+) -> Vec<Collider> {
+    let mut colliders = Vec::new();
     // Global arrays
     let g_vertices: Vec<Point3<f32>> = model.vertices.iter().map(|v| v.position.into()).collect();
     let g_indices: &[[u32; 3]] = &model
@@ -366,7 +362,8 @@ pub fn insert_chunked_terrain_colliders(
                     u32::MAX.into(),
                 ))
                 .build();
-            colliders.insert_with_parent(col, body_handle, bodies);
+            colliders.push(col);
         }
     }
+    colliders
 }

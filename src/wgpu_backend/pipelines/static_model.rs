@@ -30,7 +30,8 @@ impl StaticModelResources {
     pub fn prepare<'a>(
         &self,
         queue: &wgpu::Queue,
-        em: &'a EntityManager,
+        em: &EntityManager,
+        assets: &'a crate::world::WorldAssets,
         alpha: f32,
         scratch: &mut Vec<InstanceUniform>,
         out: &mut Vec<StaticBatch<'a>>,
@@ -41,31 +42,16 @@ impl StaticModelResources {
         let stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
         let mut offset: wgpu::BufferAddress = 0;
 
-        for ids in em.get_modeled_static_ids_by_type().values() {
-            if ids.is_empty() {
-                continue;
-            }
-
+        for (model_id, ids) in em.static_batches() {
+            let model = &assets.model(model_id).model;
             let batch_start = scratch.len();
-            let mut batch_model: Option<&Model> = None;
-
-            for &id in ids.iter() {
-                let (Some(curr), Some(prev), Some(model)) = (
-                    em.transforms.get(id),
-                    em.prev_transforms.get(id),
-                    em.models.get(id),
-                ) else {
+            for id in ids {
+                let (Some(curr), Some(prev)) = (em.transforms.get(id), em.prev_transforms.get(id))
+                else {
                     continue;
                 };
-
-                if batch_model.is_none() {
-                    batch_model = Some(model);
-                }
-
                 scratch.push(Transform::interpolated(prev, curr, alpha).to_instance_uniform());
             }
-
-            let Some(model) = batch_model else { continue };
             let count = scratch.len() - batch_start;
             if count == 0 {
                 continue;

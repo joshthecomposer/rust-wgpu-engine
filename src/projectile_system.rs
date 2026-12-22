@@ -17,12 +17,23 @@ impl ProjectileController {
     }
 }
 
-pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, ps: &mut PhysicsState, dt: f32) {
+pub fn update(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    cmds: &mut CommandBuffer,
+    ps: &mut PhysicsState,
+    dt: f32,
+) {
     tick_projectiles(em, dt);
-    spawn_projectiles(em, cmds, ps);
+    spawn_projectiles(em, assets, cmds, ps);
 }
 
-fn spawn_projectiles(em: &mut EntityManager, cmds: &mut CommandBuffer, ps: &mut PhysicsState) {
+fn spawn_projectiles(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    cmds: &mut CommandBuffer,
+    ps: &mut PhysicsState,
+) {
     // get active item ids, we don't care about anyone else in these cases.
     let ids = em
         .active_items
@@ -57,7 +68,8 @@ fn spawn_projectiles(em: &mut EntityManager, cmds: &mut CommandBuffer, ps: &mut 
             continue;
         }
 
-        let Some(sphere_id) = em.create_sphere_projectile_from_weapon(parent_id, id, ps) else {
+        let Some(sphere_id) = em.create_sphere_projectile_from_weapon(parent_id, id, ps, assets)
+        else {
             continue;
         };
 

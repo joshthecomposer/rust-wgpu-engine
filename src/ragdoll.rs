@@ -295,15 +295,15 @@ impl Active {
     }
 }
 
-pub fn activate(em: &mut EntityManager, ps: &mut PhysicsState) {
+pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: &mut PhysicsState) {
     while let Some(id) = em.pending_deaths.pop() {
         // Release both hands before the item system enables dropped-item physics.
         em.drop_active_items(id);
         let Some(def) = em
-            .entity_types
+            .model_ids
             .get(id)
-            .and_then(|k| em.entity_type_register.get(k))
-            .and_then(|a| a.ragdoll.as_deref())
+            .and_then(|model| assets.model(*model).animation.as_ref())
+            .map(|template| &template.ragdoll)
         else {
             em.entity_trashcan.push(id);
             continue;
@@ -441,9 +441,9 @@ fn humanoid_leg_bodies_keep_their_joints_and_own_the_feet() {
             ["mixamorig:LeftUpLeg", "mixamorig:RightUpLeg"],
         ),
     ] {
-        let (root, animator, _, _) = import_bone_data(path, false, None);
-        let def = Definition::build(&root, Vec3::splat(scale), &animator.rig);
-        for (name, chain) in thighs.into_iter().zip(animator.rig.legs.unwrap()) {
+        let (root, _, library, _) = import_bone_data(path, false, None);
+        let def = Definition::build(&root, Vec3::splat(scale), &library.rig);
+        for (name, chain) in thighs.into_iter().zip(library.rig.legs.unwrap()) {
             let thigh = root.children.iter().find(|b| b.name == name).unwrap();
             let calf = &thigh.children[0];
             let foot = &calf.children[0];

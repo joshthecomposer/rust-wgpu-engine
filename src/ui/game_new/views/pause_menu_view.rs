@@ -209,7 +209,7 @@ impl PauseMenuView {
         if let Some(widget) = self.tree.find_widget_mut("btn_quit") {
             if let Some(btn) = widget.as_any_mut().downcast_mut::<MenuButton>() {
                 if btn.is_pressed() {
-                    ctx.message_queue.send(UiMessage::WindowShouldClose);
+                    ctx.message_queue.send(UiMessage::QuitToTitle);
                 }
             }
         }

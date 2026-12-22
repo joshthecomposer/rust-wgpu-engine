@@ -89,6 +89,17 @@ impl InputState {
         self.keys_current.contains(&KeyCode::ShiftLeft)
     }
 
+    pub fn set_mouse_button(&mut self, button: MouseButton, action: ElementState) {
+        match action {
+            ElementState::Pressed => {
+                self.mouse_current.insert(button);
+            }
+            ElementState::Released => {
+                self.mouse_current.remove(&button);
+            }
+        }
+    }
+
     pub fn mouse_just_pressed(&self, b: MouseButton) -> bool {
         self.mouse_current.contains(&b) && !self.mouse_previous.contains(&b)
     }
@@ -191,11 +202,11 @@ pub fn handle_mouse_input(
     input_state: &mut InputState,
     physics: &mut PhysicsState,
 ) {
+    input_state.set_mouse_button(button, action);
     let cursor_pos = input_state.mouse_pos_current;
     let pressed_keys = &input_state.keys_current;
     match action {
         ElementState::Pressed => {
-            input_state.mouse_current.insert(button);
             if button == MouseButton::Left {
                 if !pressed_keys.contains(&KeyCode::ShiftLeft) {
                     em.empty_selected_and_reset_bodies(physics);
@@ -252,9 +263,7 @@ pub fn handle_mouse_input(
                 }
             }
         }
-        ElementState::Released => {
-            input_state.mouse_current.remove(&button);
-        }
+        ElementState::Released => {}
     }
 }
 

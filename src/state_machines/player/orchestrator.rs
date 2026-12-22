@@ -14,6 +14,7 @@ use winit::keyboard::KeyCode;
 
 pub fn player_state_orchestrator(
     em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
     input: &InputState,
     cmds: &mut CommandBuffer,
     dt: f32,
@@ -95,10 +96,15 @@ pub fn player_state_orchestrator(
         ctrl.loco_state = LocoState::Init;
     }
 
+    let spine = &assets
+        .animation(*em.model_ids.get(player_id).unwrap())
+        .library
+        .rig
+        .spine;
     let layered_clip = weap_id
         .and_then(|id| em.weapon_helper.get(id))
         .and_then(|weapon| weapon.layered_basic())
-        .filter(|clip| !animator.rig.spine.is_empty() && animator.animations.contains_key(clip));
+        .filter(|clip| !spine.is_empty() && animator.animations.contains_key(clip));
     if layered_clip.is_none() {
         animator.cancel_upper_body_layer();
     } else if input.just_pressed(KeyCode::F8) {
@@ -263,7 +269,7 @@ pub fn player_state_orchestrator(
             return;
         }
     }
-    if animator.start_upper_body_layer(skellington, clip) {
+    if animator.start_upper_body_layer(skellington, spine, clip) {
         animator.upper_body_layer.air_base = air_base;
         animator.upper_body_layer.moving = !intent.is_zero();
         // Combat already emitted movement for a continuing swing.

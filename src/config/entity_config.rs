@@ -73,8 +73,6 @@ pub struct EntityTypeHelper {
     pub mesh_path: String,
     #[serde(default)]
     pub bone_path: Option<String>,
-    #[serde(skip)]
-    pub ragdoll: Option<std::sync::Arc<crate::ragdoll::Definition>>,
     #[serde(default)]
     pub animation_properties: Option<Vec<AnimationPropHelper>>,
     #[serde(default)]
@@ -100,7 +98,6 @@ impl Default for EntityTypeHelper {
             scale_correction: Vec3::ONE,
             mesh_path: String::new(),
             bone_path: None,
-            ragdoll: None,
             animation_properties: None,
             item_bones: None,
             stagger: None,

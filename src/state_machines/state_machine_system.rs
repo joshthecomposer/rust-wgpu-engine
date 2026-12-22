@@ -8,7 +8,13 @@ use crate::{
     },
 };
 
-pub fn update(em: &mut EntityManager, input: &InputState, cmds: &mut CommandBuffer, dt: f32) {
+pub fn update(
+    em: &mut EntityManager,
+    assets: &crate::world::WorldAssets,
+    input: &InputState,
+    cmds: &mut CommandBuffer,
+    dt: f32,
+) {
     // Tick and expire knockbacks (used to gate locomotion/root-motion writes).
     if em.knockbacks.len() > 0 {
         let expired: Vec<usize> = em
@@ -31,7 +37,7 @@ pub fn update(em: &mut EntityManager, input: &InputState, cmds: &mut CommandBuff
         entry.value_mut().tick_reaction(dt);
     }
 
-    player_state_orchestrator(em, input, cmds, dt);
+    player_state_orchestrator(em, assets, input, cmds, dt);
 
     bt_system::update(em, dt);
     enemy::orchestrator::update(em, cmds, dt);

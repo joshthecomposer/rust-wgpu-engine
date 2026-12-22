@@ -152,7 +152,7 @@ Row(
                                             ),
                                         ),
                                         MenuButton(
-                                            text: "QUIT GAME",
+                                            text: "QUIT TO TITLE",
                                             style: (
                                                 id: Some("btn_quit"),
                                                 width: Percent(100.0),

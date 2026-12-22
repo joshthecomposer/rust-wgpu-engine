@@ -42,6 +42,7 @@ impl SpawnManager {
     pub fn update(
         &mut self,
         em: &mut EntityManager,
+        assets: &crate::world::WorldAssets,
         ps: &mut PhysicsState,
         dt: f32,
         enabled: bool,
@@ -59,7 +60,7 @@ impl SpawnManager {
         }
 
         if !curr.spawned && self.next_round_accumulator >= self.next_round_ttl {
-            Self::spawn_enemies(&curr, em, ps);
+            Self::spawn_enemies(&curr, em, assets, ps);
             curr.spawned = true;
             self.next_round_accumulator = 0.0;
             return;
@@ -75,7 +76,12 @@ impl SpawnManager {
         }
     }
 
-    fn spawn_enemies(round_data: &RoundData, em: &mut EntityManager, ps: &mut PhysicsState) {
+    fn spawn_enemies(
+        round_data: &RoundData,
+        em: &mut EntityManager,
+        assets: &crate::world::WorldAssets,
+        ps: &mut PhysicsState,
+    ) {
         let enemy_weapon_types: Vec<String> =
             em.weapon_anim_map.weapon_types.keys().cloned().collect();
 
@@ -122,8 +128,8 @@ impl SpawnManager {
                         cleanup_timer: None,
                         pickup_range: None,
                     };
-                    let parent_id = em.create_mesh_entity(&instance, ps);
-                    em.populate_inventory(parent_id, &instance, ps);
+                    let parent_id = em.create_mesh_entity(&instance, ps, assets);
+                    em.populate_inventory(parent_id, &instance, ps, assets);
                     em.current_round_enemies.push(parent_id);
                 }
                 None => {

@@ -1,6 +1,7 @@
 #![allow(clippy::useless_vec)]
 use core::f32;
 use glam::{Mat4, Quat, Vec3};
+use std::collections::HashMap;
 
 use crate::{
     animation::{
@@ -11,12 +12,38 @@ use crate::{
     sound::sound_manager::{ContinuousSound, OneShot},
 };
 
+pub struct AnimationLibrary {
+    pub rig: super::humanoid::HumanoidRig,
+    pub bones: Vec<BoneJoinInfo>,
+    pub clips: HashMap<AnimationType, AnimationClip>,
+}
+
+pub struct AnimationClip {
+    pub key: AnimationType,
+    pub tracks: Vec<BoneTransformTrack>,
+}
+
+impl AnimationClip {
+    fn root_loop_displacement(&self, skeleton: &Bone) -> Vec3 {
+        let Some(track) = self.tracks.get(skeleton.id) else {
+            return Vec3::ZERO;
+        };
+        let Some(first) = track.positions.first() else {
+            return Vec3::ZERO;
+        };
+        let Some(last) = track.positions.last() else {
+            return Vec3::ZERO;
+        };
+
+        *last - *first
+    }
+}
+
+/// Per-entity playback state. Keyframes live in the model's animation library.
 #[derive(Debug, Clone)]
 pub struct Animation {
     pub duration: f32,
     pub ticks_per_second: f32,
-    pub model_animation_join: Vec<BoneJoinInfo>,
-    pub bone_transforms: Vec<BoneTransformTrack>,
     pub current_pose: Vec<Mat4>,
 
     pub current_segment: std::cell::Cell<u32>,
@@ -43,8 +70,6 @@ impl Animation {
         Self {
             duration: 0.0,
             ticks_per_second: 0.0,
-            model_animation_join: vec![],
-            bone_transforms: vec![],
             current_pose: vec![],
 
             current_segment: std::cell::Cell::new(0),
@@ -91,8 +116,9 @@ impl Animation {
         }
     }
 
-    pub fn calculate_pose(
+    fn calculate_pose(
         &mut self,
+        clip: &AnimationClip,
         skeleton: &mut Bone,
         parent_transform: Mat4,
         global_inverse_transform: Mat4,
@@ -102,7 +128,7 @@ impl Animation {
     ) {
         let delta = self.current_time % self.duration;
         let (mut local_position, local_rot, local_scale) =
-            self.get_bone_local_transform(skeleton, delta);
+            self.get_bone_local_transform(clip, skeleton, delta);
 
         if skeleton.name == root_motion_state.root_bone {
             root_motion_state.use_source(root_motion_source.clone());
@@ -110,7 +136,7 @@ impl Animation {
             if root_motion_source.is_some() {
                 root_motion_state.sample_root(
                     local_position,
-                    self.root_loop_displacement(skeleton),
+                    clip.root_loop_displacement(skeleton),
                     root_motion_loops_crossed,
                 );
                 local_position.x = 0.0;
@@ -129,6 +155,7 @@ impl Animation {
 
         for child in skeleton.children.iter_mut() {
             self.calculate_pose(
+                clip,
                 child,
                 global_transform,
                 global_inverse_transform,
@@ -149,8 +176,8 @@ impl Animation {
         global_inverse_transform: Mat4,
         other_animation: &mut Animation,
         blend_factor: f32,
-        current_key: AnimationType,
-        next_key: AnimationType,
+        clip: &AnimationClip,
+        next_clip: &AnimationClip,
         current_loops_crossed: u32,
         next_loops_crossed: u32,
         root_motion_state: &mut RootMotionState,
@@ -159,8 +186,9 @@ impl Animation {
         let delta1 = self.current_time % self.duration;
         let delta2 = other_animation.current_time % other_animation.duration;
 
-        let (pos1, rot1, scale1) = self.get_bone_local_transform(skeleton, delta1);
-        let (pos2, rot2, scale2) = other_animation.get_bone_local_transform(skeleton, delta2);
+        let (pos1, rot1, scale1) = self.get_bone_local_transform(clip, skeleton, delta1);
+        let (pos2, rot2, scale2) =
+            other_animation.get_bone_local_transform(next_clip, skeleton, delta2);
 
         let weight = mask.map_or(blend_factor, |weights| blend_factor * weights[skeleton.id]);
         let mut final_pos = pos1.lerp(pos2, weight);
@@ -169,10 +197,10 @@ impl Animation {
 
         if skeleton.name == root_motion_state.root_bone {
             let source = if mask.is_none() && other_animation.do_root_motion {
-                Some(next_key.clone())
-            } else if self.do_root_motion && next_key != AnimationType::Stagger {
+                Some(next_clip.key)
+            } else if self.do_root_motion && next_clip.key != AnimationType::Stagger {
                 // A cancelled swing must not keep driving the enemy through hitstun.
-                Some(current_key.clone())
+                Some(clip.key)
             } else {
                 None
             };
@@ -180,17 +208,17 @@ impl Animation {
             root_motion_state.use_source(source.clone());
 
             match source {
-                Some(src) if src == next_key => {
+                Some(src) if src == next_clip.key => {
                     root_motion_state.sample_root(
                         pos2,
-                        other_animation.root_loop_displacement(skeleton),
+                        next_clip.root_loop_displacement(skeleton),
                         next_loops_crossed,
                     );
                 }
-                Some(src) if src == current_key => {
+                Some(src) if src == clip.key => {
                     root_motion_state.sample_root(
                         pos1,
-                        self.root_loop_displacement(skeleton),
+                        clip.root_loop_displacement(skeleton),
                         current_loops_crossed,
                     );
                 }
@@ -222,8 +250,8 @@ impl Animation {
                 global_inverse_transform,
                 other_animation,
                 blend_factor,
-                current_key.clone(),
-                next_key.clone(),
+                clip,
+                next_clip,
                 current_loops_crossed,
                 next_loops_crossed,
                 root_motion_state,
@@ -232,22 +260,13 @@ impl Animation {
         }
     }
 
-    fn root_loop_displacement(&self, skeleton: &Bone) -> Vec3 {
-        let Some(track) = self.bone_transforms.get(skeleton.id) else {
-            return Vec3::ZERO;
-        };
-        let Some(first) = track.positions.first() else {
-            return Vec3::ZERO;
-        };
-        let Some(last) = track.positions.last() else {
-            return Vec3::ZERO;
-        };
-
-        *last - *first
-    }
-
-    fn get_bone_local_transform(&self, skeleton: &Bone, delta: f32) -> (Vec3, Quat, Vec3) {
-        let btt = match self.bone_transforms.get(skeleton.id) {
+    fn get_bone_local_transform(
+        &self,
+        clip: &AnimationClip,
+        skeleton: &Bone,
+        delta: f32,
+    ) -> (Vec3, Quat, Vec3) {
+        let btt = match clip.tracks.get(skeleton.id) {
             Some(name) => name,
             _ => {
                 dbg!(skeleton);
@@ -299,24 +318,25 @@ impl Animation {
 
     pub fn get_raw_global_bone_transform_by_name(
         &self,
+        clip: &AnimationClip,
         bone_name: &str,
         skeleton: &Bone,
         parent_transform: Mat4,
     ) -> Option<Mat4> {
         let delta = self.current_time % self.duration;
         if skeleton.name == bone_name {
-            let (pos, rot, scale) = self.get_bone_local_transform(skeleton, delta);
+            let (pos, rot, scale) = self.get_bone_local_transform(clip, skeleton, delta);
             let local = Mat4::from_scale_rotation_translation(scale, rot, pos);
             return Some(parent_transform * local);
         }
 
         for child in &skeleton.children {
-            let (pos, rot, scale) = self.get_bone_local_transform(skeleton, delta);
+            let (pos, rot, scale) = self.get_bone_local_transform(clip, skeleton, delta);
             let local = Mat4::from_scale_rotation_translation(scale, rot, pos);
             let next_parent = parent_transform * local;
 
             if let Some(found) =
-                self.get_raw_global_bone_transform_by_name(bone_name, child, next_parent)
+                self.get_raw_global_bone_transform_by_name(clip, bone_name, child, next_parent)
             {
                 return Some(found);
             }
@@ -351,7 +371,7 @@ impl Animation {
         &mut self,
         skellington: &mut Bone,
         dt: f32,
-        current_key: AnimationType,
+        clip: &AnimationClip,
         root_motion_state: &mut RootMotionState,
     ) -> bool {
         if let Some(hold_frame) = self.hold_frame {
@@ -373,12 +393,13 @@ impl Animation {
         }
 
         let root_motion_source = if self.do_root_motion {
-            Some(current_key)
+            Some(clip.key)
         } else {
             None
         };
 
         self.calculate_pose(
+            clip,
             skellington,
             Mat4::IDENTITY,
             Mat4::IDENTITY,
@@ -395,8 +416,8 @@ impl Animation {
         other_animation: &mut Animation,
         blend_factor: f32,
         dt: f32,
-        current_key: AnimationType,
-        next_key: AnimationType,
+        clip: &AnimationClip,
+        next_clip: &AnimationClip,
         root_motion_state: &mut RootMotionState,
         mask: Option<&[f32]>,
     ) {
@@ -425,8 +446,8 @@ impl Animation {
             Mat4::IDENTITY,
             other_animation,
             blend_factor,
-            current_key,
-            next_key,
+            clip,
+            next_clip,
             current_loops_crossed,
             next_loops_crossed,
             root_motion_state,
@@ -475,6 +496,27 @@ pub fn get_time_fraction(times: &[f32], dt: f32) -> (u32, f32) {
 #[cfg(test)]
 mod tests {
     use super::Animation;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn spawned_clip_has_independent_playback() {
+        let (_, animator, library, _) = crate::wgpu_backend::data_loader::import_bone_data(
+            "resources/models/animated/Peasant1/mesh.txt",
+            false,
+            None,
+        );
+        let template = &animator.animations[&crate::enums_types::AnimationType::Idle];
+        let mut clip = template.clone();
+        assert!(!library.clips[&crate::enums_types::AnimationType::Idle]
+            .tracks
+            .is_empty());
+        clip.advance_time(0.01);
+        clip.current_segment.set(1);
+        clip.current_pose[0] = glam::Mat4::ZERO;
+        assert_eq!(template.current_time, 0.0);
+        assert_eq!(template.current_segment.get(), 0);
+        assert_ne!(template.current_pose[0], clip.current_pose[0]);
+    }
 
     #[test]
     fn looping_time_preserves_remainder_and_reports_wrap() {

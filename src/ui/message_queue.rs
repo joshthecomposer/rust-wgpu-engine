@@ -6,7 +6,7 @@
 #[derive(PartialEq)]
 pub enum UiMessage {
     // LeftMouseClicked,
-    WindowShouldClose,
+    QuitToTitle,
     ReloadWorldData,
     RenderStagedEmitters { do_it: bool },
     ApplySettings,
