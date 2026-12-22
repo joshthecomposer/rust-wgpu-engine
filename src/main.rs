@@ -15,6 +15,7 @@ mod macros;
 mod movement_system;
 mod particles;
 mod physics;
+mod ragdoll;
 mod platform;
 mod sound;
 mod sparse_set;

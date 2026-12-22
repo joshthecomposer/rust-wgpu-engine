@@ -64,9 +64,13 @@ impl SpawnManager {
             return;
         }
 
-        if curr.spawned && em.current_round_enemies.is_empty() {
-            self.rounds.pop_front();
-            return;
+        if curr.spawned {
+            // Corpses can outlive the round that spawned them.
+            em.current_round_enemies
+                .retain(|&id| !em.ragdolls.contains(id));
+            if em.current_round_enemies.is_empty() {
+                self.rounds.pop_front();
+            }
         }
     }
 

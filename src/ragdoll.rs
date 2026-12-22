@@ -1,0 +1,424 @@
+use crate::{
+    animation::skellington::Bone,
+    command_buffer::{CommandBuffer, PartCmd, PartKind, SoundCmd, SoundKind},
+    entity_manager::{glam_to_nalgebra_quat, EntityManager},
+    enums_types::{LifeState, SoundType},
+    physics::PhysicsState,
+    util::constants::GROUP_TERRAIN,
+};
+use glam::{Mat4, Quat, Vec3};
+use rapier3d::prelude::*;
+
+const CORPSE_SECONDS: f32 = 120.0;
+
+#[derive(Debug, Default)]
+pub struct Definition {
+    parts: Vec<Part>,
+    // Indexed by skinning ID, including sockets and other unsimulated bones.
+    owners: Vec<usize>,
+}
+
+#[derive(Debug)]
+struct Part {
+    bone: usize,
+    shape: SharedShape,
+    mass: f32,
+    parent: Option<(usize, JointProfile, SphericalJoint)>,
+}
+
+const AXES: [JointAxis; 3] = [JointAxis::AngX, JointAxis::AngY, JointAxis::AngZ];
+
+#[derive(Clone, Copy, Debug)]
+struct JointProfile {
+    // Radians in the parent body's bind-space axes.
+    min: Vec3,
+    rest: Vec3,
+    max: Vec3,
+    stiffness: f32,
+    torque: f32,
+}
+
+impl JointProfile {
+    fn for_bone(name: &str, side: f32) -> Self {
+        // Each row is [minimum, relaxed, maximum] in degrees. The humanoid
+        // bind pose faces +Z with arms extended along +/-X.
+        let (x, y, z, stiffness, torque) =
+            if name.contains("calf") || name.ends_with("leg") && !name.ends_with("upleg") {
+                ([-6., 32., 135.], [-9., 0., 9.], [-6., 0., 6.], 21., 12.)
+            } else if name.contains("lowerarm") || name.contains("forearm") {
+                (
+                    [-25., 0., 25.],
+                    [5. * side, -48. * side, -140. * side],
+                    [-16., 0., 16.],
+                    18.,
+                    5.,
+                )
+            } else if name.contains("thigh") || name.ends_with("upleg") {
+                (
+                    [-110., -24., 35.],
+                    [-32., 0., 32.],
+                    [-18. * side, 5. * side, 52. * side],
+                    22.,
+                    20.,
+                )
+            } else if name.contains("clavicle") || name.ends_with("shoulder") {
+                (
+                    [-10., 0., 10.],
+                    [-18. * side, -5. * side, 12. * side],
+                    [-12. * side, 0., 18. * side],
+                    55.,
+                    9.,
+                )
+            } else if name.contains("arm") {
+                (
+                    [-82., 0., 82.],
+                    [-95. * side, -16. * side, 55. * side],
+                    [-100. * side, -65. * side, 78. * side],
+                    14.,
+                    9.,
+                )
+            } else if name.contains("spine") {
+                ([-12., 4., 19.], [-16., 0., 16.], [-11., 0., 11.], 75., 32.)
+            } else if name.contains("neck") || name.ends_with("head") {
+                ([-28., 8., 36.], [-42., 0., 42.], [-24., 0., 24.], 36., 8.)
+            } else {
+                ([-45., 0., 45.], [-35., 0., 35.], [-40., 0., 40.], 25., 10.)
+            };
+        let radians = |i: usize| Vec3::new(x[i], y[i], z[i]) * std::f32::consts::PI / 180.;
+        Self {
+            min: radians(0).min(radians(2)),
+            rest: radians(1),
+            max: radians(0).max(radians(2)),
+            stiffness,
+            torque,
+        }
+    }
+}
+
+struct JointDrive {
+    handle: ImpulseJointHandle,
+    profile: JointProfile,
+    initial: Vec3,
+}
+
+// Rapier measures each spherical limit as twice the arcsine of the
+// corresponding component of the shortest relative quaternion.
+fn angles(parent: &RigidBody, child: &RigidBody) -> Vec3 {
+    let q = parent.rotation().inverse() * child.rotation();
+    let v = q.coords;
+    let sign = if v.w < 0. { -1. } else { 1. };
+    Vec3::new(v.x, v.y, v.z).map(|x| 2. * (sign * x).clamp(-1., 1.).asin())
+}
+
+pub fn apply_joint_resistance(em: &EntityManager, ps: &mut PhysicsState) {
+    for entry in em.ragdolls.iter() {
+        let active = entry.value();
+        // Attacks can start beyond the normal limits. Ease those stops in
+        // instead of letting the solver snap the body on its first step.
+        let grace = (1. - (CORPSE_SECONDS - active.remaining) / 0.45)
+            .max(0.)
+            .powi(2);
+        for drive in &active.drives {
+            let Some(joint) = ps.impulse_joint_set.get_mut(drive.handle, false) else {
+                continue;
+            };
+            let a = &ps.rigid_body_set[joint.body1];
+            let b = &ps.rigid_body_set[joint.body2];
+            let angle = angles(a, b);
+            let speed = a
+                .rotation()
+                .inverse_transform_vector(&(b.angvel() - a.angvel()));
+            let p = drive.profile;
+            for (i, axis) in AXES.into_iter().enumerate() {
+                let lo = p.min[i];
+                let hi = p.max[i];
+                joint.data.set_limits(
+                    axis,
+                    [
+                        lo + (drive.initial[i] - lo).min(0.) * grace,
+                        hi + (drive.initial[i] - hi).max(0.) * grace,
+                    ],
+                );
+                // Brake only motion toward the approaching stop. A weak
+                // spring remains active throughout the range, even at rest.
+                let distance = if speed[i] > 0. {
+                    hi - angle[i]
+                } else {
+                    angle[i] - lo
+                };
+                let band = ((hi - lo) * 0.25).min(0.55);
+                let proximity = (1. - distance / band).clamp(0., 1.);
+                let damping = 1.25 * p.stiffness.sqrt() + 42. * proximity.powi(2);
+                joint
+                    .data
+                    .set_motor_position(axis, p.rest[i], p.stiffness, damping);
+            }
+        }
+    }
+}
+
+impl Definition {
+    pub fn build(root: &Bone, scale: Vec3) -> Self {
+        let mut def = Self::default();
+        def.visit(root, scale, None);
+        def
+    }
+
+    fn visit(&mut self, bone: &Bone, scale: Vec3, parent: Option<usize>) {
+        let name = bone.name.to_ascii_lowercase();
+        let helper = [
+            "hand", "foot", "toe", "weapon", "rope", "twist", "finger", "thumb", "socket",
+        ]
+        .iter()
+        .any(|s| name.contains(s));
+        // Peasant1 has a terminal neck and no separate head bone.
+        let head = name.ends_with("head") || (name.contains("neck") && bone.children.is_empty());
+        let torso = parent.is_none() || name.contains("spine");
+        // Offset is inverse bind. Keep shapes in model axes relative to the joint.
+        let origin = bone.offset.inverse().w_axis.truncate();
+        let end = bone
+            .children
+            .iter()
+            .find(|c| c.name.to_ascii_lowercase().contains("spine"))
+            .or_else(|| bone.children.first())
+            .map_or(Vec3::ZERO, |c| {
+                (c.offset.inverse().w_axis.truncate() - origin) * scale
+            });
+        let length = end.length();
+        let owner = if parent.is_none() || head || (!helper && length > 0.06 && length.is_finite())
+        {
+            let index = self.parts.len();
+            let shape = if head || length < 0.06 || !length.is_finite() {
+                if head && name.contains("neck") {
+                    SharedShape::capsule([0., 0.04, 0.].into(), [0., 0.16, 0.].into(), 0.105)
+                } else {
+                    SharedShape::ball(0.13)
+                }
+            } else {
+                let radius = if torso {
+                    0.125
+                } else {
+                    (length * 0.2).clamp(0.045, 0.095)
+                };
+                SharedShape::capsule(
+                    (end * 0.15).to_array().into(),
+                    (end * 0.85).to_array().into(),
+                    radius,
+                )
+            };
+            let parent = parent.map(|p| {
+                let profile = JointProfile::for_bone(&name, origin.x.signum());
+                let mut joint = SphericalJointBuilder::new().build();
+                for (i, axis) in AXES.into_iter().enumerate() {
+                    joint.set_limits(axis, [profile.min[i], profile.max[i]]);
+                    joint.set_motor_max_force(axis, profile.torque);
+                }
+                (p, profile, joint)
+            });
+            self.parts.push(Part {
+                bone: bone.id,
+                shape,
+                mass: if torso {
+                    7.0
+                } else if head {
+                    4.0
+                } else if name.contains("thigh") {
+                    6.0
+                } else if name.contains("arm") {
+                    1.6
+                } else {
+                    3.0
+                },
+                parent,
+            });
+            index
+        } else {
+            parent.unwrap()
+        };
+        if self.owners.len() <= bone.id {
+            self.owners.resize(bone.id + 1, 0);
+        }
+        self.owners[bone.id] = owner;
+        for child in &bone.children {
+            self.visit(child, scale, Some(owner));
+        }
+    }
+}
+
+pub struct Active {
+    remaining: f32,
+    bodies: Vec<RigidBodyHandle>,
+    drives: Vec<JointDrive>,
+    bindings: Vec<(usize, Mat4)>,
+    world: Mat4,
+    inverse: Mat4,
+}
+
+fn matrix(body: &RigidBody) -> Mat4 {
+    let q = body.rotation().coords;
+    Mat4::from_rotation_translation(
+        Quat::from_xyzw(q.x, q.y, q.z, q.w),
+        Vec3::from_slice(body.translation().as_slice()),
+    )
+}
+
+impl Active {
+    pub fn remove(self, ps: &mut PhysicsState) {
+        for body in self.bodies {
+            ps.rigid_body_set.remove(
+                body,
+                &mut ps.island_manager,
+                &mut ps.collider_set,
+                &mut ps.impulse_joint_set,
+                &mut ps.multibody_joint_set,
+                true,
+            );
+        }
+    }
+
+    fn bind(&mut self, bone: &Bone, def: &Definition, ps: &PhysicsState) {
+        let owner = def.owners[bone.id];
+        let local = matrix(&ps.rigid_body_set[self.bodies[owner]]).inverse()
+            * self.world
+            * bone.global_transform;
+        self.bindings[bone.id] = (owner, local);
+        for child in &bone.children {
+            self.bind(child, def, ps);
+        }
+    }
+
+    fn pose(&self, bone: &mut Bone, ps: &PhysicsState, skin: &mut [Mat4]) {
+        let (owner, local) = self.bindings[bone.id];
+        bone.global_transform =
+            self.inverse * matrix(&ps.rigid_body_set[self.bodies[owner]]) * local;
+        skin[bone.id] = bone.global_transform * bone.offset;
+        for child in &mut bone.children {
+            self.pose(child, ps, skin);
+        }
+    }
+}
+
+pub fn activate(em: &mut EntityManager, ps: &mut PhysicsState) {
+    for id in em.pending_deaths.drain(..) {
+        let Some(def) = em
+            .entity_types
+            .get(id)
+            .and_then(|k| em.entity_type_register.get(k))
+            .and_then(|a| a.ragdoll.as_deref())
+        else {
+            em.entity_trashcan.push(id);
+            continue;
+        };
+        let t = em.transforms.get(id).unwrap();
+        let root = em.skellingtons.get(id).unwrap();
+        let world = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+        let mut active = Active {
+            remaining: CORPSE_SECONDS,
+            drives: Vec::with_capacity(def.parts.len()),
+            bodies: Vec::with_capacity(def.parts.len()),
+            bindings: vec![(0, Mat4::IDENTITY); def.owners.len()],
+            world,
+            inverse: world.inverse(),
+        };
+        let mut velocity = Vector::zeros();
+        if let Some(handle) = em.physics_handles.get(id) {
+            let body = &mut ps.rigid_body_set[handle.rigid_body];
+            velocity = *body.linvel();
+            body.set_enabled(false);
+        }
+        let animator = em.animators.get(id).unwrap();
+        let pose = &animator.get_current_animation().unwrap().current_pose;
+        for part in &def.parts {
+            let pos = world.transform_point3(
+                root.global_transform_by_id(part.bone)
+                    .unwrap()
+                    .w_axis
+                    .truncate(),
+            );
+            let rot = t.rotation
+                * pose[part.bone]
+                    .to_scale_rotation_translation()
+                    .1
+                    .normalize();
+            let body = RigidBodyBuilder::dynamic()
+                .translation(pos.to_array().into())
+                .linvel(velocity)
+                .angular_damping(3.0)
+                .linear_damping(0.4)
+                .additional_solver_iterations(6)
+                .build();
+            let handle = ps.rigid_body_set.insert(body);
+            ps.rigid_body_set[handle].set_rotation(glam_to_nalgebra_quat(rot), true);
+            let collider = ColliderBuilder::new(part.shape.clone())
+                .mass(part.mass)
+                .collision_groups(InteractionGroups::new(Group::GROUP_3, GROUP_TERRAIN.into()))
+                .build();
+            ps.collider_set
+                .insert_with_parent(collider, handle, &mut ps.rigid_body_set);
+            if let Some((p, profile, mut joint)) = part.parent {
+                let parent = active.bodies[p];
+                let a = &ps.rigid_body_set[parent];
+                let b = &ps.rigid_body_set[handle];
+                // Only the anchor follows the animated pose. Using its rotation
+                // here would make the death frame the joint's neutral posture.
+                let anchor = a
+                    .position()
+                    .inverse_transform_point(&(*b.translation()).into());
+                joint.set_local_anchor1(anchor);
+                active.drives.push(JointDrive {
+                    handle: ps.impulse_joint_set.insert(parent, handle, joint, true),
+                    profile,
+                    initial: angles(a, b),
+                });
+            }
+            active.bodies.push(handle);
+        }
+        active.bind(root, def, ps);
+        em.ragdolls.insert(id, active);
+        if let Some(c) = em.enemy_controllers.get_mut(id) {
+            c.life_state = LifeState::Dead;
+        }
+        if let Some(c) = em.player_controllers.get_mut(id) {
+            c.life_state = LifeState::Dead;
+        }
+    }
+}
+
+pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffer, dt: f32) {
+    for entry in em.ragdolls.iter_mut() {
+        let id = entry.key();
+        let active = entry.value_mut();
+        if active.remaining <= 0.0 {
+            continue;
+        }
+        let root = em.skellingtons.get_mut(id).unwrap();
+        let animator = em.animators.get_mut(id).unwrap();
+        let clip = animator
+            .animations
+            .get_mut(&animator.current_animation)
+            .unwrap();
+        active.pose(root, ps, &mut clip.current_pose);
+        active.remaining -= dt;
+        if active.remaining <= 0.0 {
+            let position = active
+                .world
+                .transform_point3(root.global_transform.w_axis.truncate());
+            cmds.sound.push(SoundCmd {
+                kind: SoundKind::Sound3d(SoundType::Bloop, position),
+            });
+            let mut stack: Vec<_> = root.children.iter().collect();
+            while let Some(bone) = stack.pop() {
+                let pos = active
+                    .world
+                    .transform_point3(bone.global_transform.w_axis.truncate());
+                cmds.particles.push(PartCmd {
+                    name: "BodyPoof".into(),
+                    kind: PartKind::WorldOrigin(pos),
+                    direction: Vec3::Y,
+                });
+                stack.extend(&bone.children);
+            }
+            em.entity_trashcan.push(id);
+        }
+    }
+}

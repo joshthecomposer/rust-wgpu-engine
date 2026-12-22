@@ -80,6 +80,8 @@ pub struct EntityManager {
     pub entity_types: SparseSet<String>,
     pub models: SparseSet<Model>,
     pub animators: SparseSet<Animator>,
+    pub pending_deaths: Vec<usize>,
+    pub ragdolls: SparseSet<crate::ragdoll::Active>,
     pub skellingtons: SparseSet<Bone>,
     pub rotators: SparseSet<Rotator>,
     pub impulse_applied: SparseSet<bool>,
@@ -145,6 +147,10 @@ pub struct EntityManager {
 
 impl EntityManager {
     pub fn new(max_entities: usize, rdr_ctx: &RenderContext) -> Self {
+        let mut entity_type_register =
+            EntityConfig::load_from_file("config/entity_config.json").entity_types;
+        let entity_model_pool =
+            Self::populate_entity_model_pool(&mut entity_type_register, rdr_ctx);
         let wd = WorldData::load_from_file("config/world_data.json");
 
         let mut weapon_anim_map =
@@ -213,14 +219,10 @@ impl EntityManager {
             damage_volumes: SparseSet::with_capacity(max_entities),
             status_effects: SparseSet::with_capacity(max_entities),
 
-            // TODO: Probably just return the entity_types here instead of accessing them like this
-            entity_model_pool: Self::populate_entity_model_pool(
-                "config/entity_config.json",
-                rdr_ctx,
-            ),
-            entity_type_register: EntityConfig::load_from_file("config/entity_config.json")
-                .entity_types,
-
+            pending_deaths: Vec::new(),
+            ragdolls: SparseSet::with_capacity(max_entities),
+            entity_model_pool,
+            entity_type_register,
             faction_register: FactionsConfig::load_from_file("config/factions_config.json")
                 .factions,
             abilities_config: AbilitiesConfig::load_or_create_default(
@@ -237,14 +239,12 @@ impl EntityManager {
     }
 
     pub fn populate_entity_model_pool(
-        file_name: &str,
+        data: &mut HashMap<String, EntityTypeHelper>,
         rdr_ctx: &RenderContext,
     ) -> HashMap<String, Model> {
         let mut register = HashMap::new();
 
-        let data = EntityConfig::load_from_file(file_name).entity_types;
-
-        for (k, v) in data.iter() {
+        for (k, v) in data.iter_mut() {
             // Some entity types are meshless (gizmo-only) and intentionally have an empty mesh path.
             if v.mesh_path.is_empty() {
                 continue;
@@ -255,7 +255,9 @@ impl EntityManager {
             // bone_id -1 and the shader never applies bone matrices (T-pose).
             let model = if let Some(bone_path) = v.bone_path.as_ref().filter(|p| !p.is_empty()) {
                 let wb = v.item_bones.as_ref().map(|b| b.rh.as_str());
-                let (_, animator, _, _) = data_loader::import_bone_data(bone_path, false, wb);
+                let (root, animator, _, _) = data_loader::import_bone_data(bone_path, false, wb);
+                v.ragdoll =
+                    Some(crate::ragdoll::Definition::build(&root, v.scale_correction).into());
                 let skin_anim = animator
                     .animations
                     .values()
@@ -644,7 +646,7 @@ impl EntityManager {
             let (skellington, mut animator, animation) = if let Some(already_type) = self
                 .entity_types
                 .iter()
-                .find(|e| *e.value() == instance.entity_type)
+                .find(|e| *e.value() == instance.entity_type && !self.ragdolls.contains(e.key()))
                 .map(|e| e.key())
             {
                 let skell = self.skellingtons.get(already_type).unwrap().clone();
@@ -1323,6 +1325,9 @@ impl EntityManager {
     pub fn delete_entities(&mut self, sm: &mut SoundManager, ps: &mut PhysicsState) {
         for id in &self.entity_trashcan {
             let id = *id;
+            if let Some(ragdoll) = self.ragdolls.remove(id) {
+                ragdoll.remove(ps);
+            }
 
             // -----------------------------
             // Physics cleanup
@@ -1408,6 +1413,8 @@ impl EntityManager {
             self.rotators.remove(id);
             self.impulse_applied.remove(id);
             self.player_controllers.remove(id);
+            self.enemy_controllers.remove(id);
+            self.behavior_trees.remove(id);
             self.destinations.remove(id);
             self.v_effects.remove(id);
 

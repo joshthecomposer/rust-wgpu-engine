@@ -1,12 +1,7 @@
 use crate::{
-    command_buffer::{
-        AnimOp, CommandBuffer, LocoCmd, LocoIntent, LocoSpace, PartCmd, PartKind, SoundCmd,
-        SoundKind,
-    },
+    command_buffer::{AnimOp, CommandBuffer, LocoCmd, LocoIntent, LocoSpace},
     entity_manager::EntityManager,
-    enums_types::{
-        AnimationType, BufferedAction, CombatState, ControlState, LifeState, LocoState, SoundType,
-    },
+    enums_types::{AnimationType, BufferedAction, CombatState, ControlState, LifeState, LocoState},
     input::InputState,
     state_machines::player::{
         combat::combat_state_machine,
@@ -15,7 +10,6 @@ use crate::{
     util::constants::{BASIC, DEFENSIVE, EVADE, SKILL1, SKILL2, ULTIMATE},
 };
 
-use glam::Vec3;
 use winit::keyboard::KeyCode;
 
 pub fn player_state_orchestrator(
@@ -28,12 +22,22 @@ pub fn player_state_orchestrator(
         return;
     };
 
+    let Some(ctrl) = em.player_controllers.get_mut(player_id) else {
+        return;
+    };
+
+    if em.healths.get(player_id).is_some_and(|h| *h <= 0.0) && ctrl.life_state == LifeState::Alive {
+        ctrl.life_state = LifeState::Dying;
+        em.pending_deaths.push(player_id);
+    }
+    if ctrl.life_state != LifeState::Alive {
+        return;
+    }
     let Some(animator) = em.animators.get_mut(player_id) else {
         eprintln!("Missing animator");
         return;
     };
 
-    let anim_name = animator.next_animation;
     let weap_id = em.active_items.get(player_id).and_then(|w| w.right_hand);
     let layered_clip = weap_id
         .and_then(|id| em.weapon_helper.get(id))
@@ -52,10 +56,6 @@ pub fn player_state_orchestrator(
             !animator.upper_body_layer.disabled
         );
     }
-
-    let Some(ctrl) = em.player_controllers.get_mut(player_id) else {
-        return;
-    };
 
     if let Some(buffered_action) = input.collect_combat_input() {
         let weapon_abilities = weap_id.and_then(|id| em.weapon_abilities.get(id));
@@ -76,59 +76,6 @@ pub fn player_state_orchestrator(
     }
 
     let skellington = em.skellingtons.get(player_id).unwrap();
-    let trans = em.transforms.get(player_id).unwrap();
-
-    let health = em.healths.get(player_id).unwrap();
-
-    if *health <= 0.0 && !matches!(ctrl.life_state, LifeState::Dying | LifeState::Dead) {
-        ctrl.life_state = LifeState::Dying;
-    }
-
-    match ctrl.life_state {
-        LifeState::Alive => {}
-        LifeState::Dying => {
-            let Some(t) = em.transforms.get(player_id) else {
-                em.entity_trashcan.push(player_id);
-                return;
-            };
-
-            let entity_world =
-                glam::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
-
-            // Walk the full bone tree, not just the root's direct children.
-            let mut stack = Vec::new();
-
-            for bone in &skellington.children {
-                stack.push(bone);
-            }
-
-            cmds.sound.push(SoundCmd {
-                kind: SoundKind::Sound3d(SoundType::Bloop, trans.position),
-            });
-
-            while let Some(bone) = stack.pop() {
-                let bone_world = entity_world * bone.global_transform;
-                let pos = bone_world.w_axis.truncate();
-
-                cmds.particles.push(PartCmd {
-                    name: "BodyPoof".to_string(),
-                    kind: PartKind::WorldOrigin(pos),
-                    direction: Vec3::Y,
-                });
-
-                for child in &bone.children {
-                    stack.push(child);
-                }
-            }
-
-            em.entity_trashcan.push(player_id);
-            return;
-        }
-        LifeState::Dead => {
-            return;
-        }
-    }
-
     let Some(gs) = em.grounded_states.get(player_id) else {
         eprintln!("We need a grounded state for player to work right");
         return;
