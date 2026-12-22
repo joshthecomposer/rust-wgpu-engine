@@ -484,7 +484,7 @@
       ],
       "weapons": [
         {
-          "entity_type": "Dagger",
+          "entity_type": "OrcSword",
           "faction": "Item",
           "position": [
             0.0,

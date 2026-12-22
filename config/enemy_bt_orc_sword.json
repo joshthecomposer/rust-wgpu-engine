@@ -12,7 +12,7 @@
       "approach_timeout": 2.0,
       "observe_seconds": [0.4, 1.4],
       "reaction_seconds": [0.25, 0.4],
-      "reaction_chance": 0.5,
+      "reaction_chance": 0.75,
       "choices": [
         { "intent": "CloseDistance", "approach": 65, "engagement": 15, "melee": 0, "cooldown": 0.0 },
         { "intent": "Observe", "approach": 20, "engagement": 30, "melee": 15, "cooldown": 0.5 },
