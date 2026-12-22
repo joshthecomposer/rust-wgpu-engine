@@ -552,6 +552,7 @@ pub struct GroundedState {
     pub just_landed: bool,
     pub ray_length_grounded: f32,
     pub ray_length_airborne: f32,
+    pub adhesion_velocity_y: Option<f32>,
 }
 
 #[derive(Clone, Debug)]

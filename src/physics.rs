@@ -5,11 +5,30 @@ use nalgebra::{Vector, Vector3};
 use rapier3d::prelude::*;
 
 use crate::command_buffer::{CommandBuffer, ImpulseKind, PhysCmd, PhysOp};
+use crate::config::game_config::PhysicsConfig;
 use crate::util::constants::{GROUP_PLAYER, GROUP_TERRAIN};
 use crate::{
     entity_manager::EntityManager,
     enums_types::{PhysicsHandle, Transform},
 };
+
+impl PhysicsHooks for PhysicsConfig {
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        // Only character capsules opt in. Keep their usual grip on gentle slopes
+        // and against other characters, but let the rounded foot slide up rock edges.
+        if context.normal.y.abs() >= self.ground_normal_y.clamp(0.0, 1.0) {
+            return;
+        }
+
+        if context.colliders[context.collider1].shape().as_trimesh().is_some()
+            || context.colliders[context.collider2].shape().as_trimesh().is_some()
+        {
+            for contact in context.solver_contacts.iter_mut() {
+                contact.friction = self.steep_surface_friction.max(0.0);
+            }
+        }
+    }
+}
 
 pub struct PhysicsState {
     pub pipeline: PhysicsPipeline,
@@ -24,7 +43,6 @@ pub struct PhysicsState {
     pub multibody_joint_set: MultibodyJointSet,
     pub ccd_solver: CCDSolver,
     pub query_pipeline: Option<QueryPipeline>,
-    pub physics_hooks: (),
     pub event_handler: (),
 }
 
@@ -43,12 +61,59 @@ impl PhysicsState {
             gravity: vector![0.0, -9.81, 0.0],
             ccd_solver: CCDSolver::new(),
             query_pipeline: Some(QueryPipeline::new()),
-            physics_hooks: (),
             event_handler: (),
         }
     }
 
-    pub fn evaluate_commands(&mut self, em: &mut EntityManager, cb: &mut CommandBuffer) {
+    fn limit_climb(&self, character: ColliderHandle, velocity: &mut Vec3, min_y: f32) {
+        let collider = &self.collider_set[character];
+        let Some(capsule) = collider.shape().as_capsule() else {
+            return;
+        };
+        let foot_center = collider.position() * capsule.segment.a;
+
+        for pair in self.narrow_phase.contact_pairs_with(character) {
+            // Rapier's normal points from collider 1 to collider 2. Orient it downhill.
+            let (other, sign) = if pair.collider1 == character {
+                (pair.collider2, -1.0)
+            } else {
+                (pair.collider1, 1.0)
+            };
+            let surface = &self.collider_set[other];
+            if !pair.has_any_active_contact || surface.shape().as_trimesh().is_none() {
+                continue;
+            }
+            for manifold in &pair.manifolds {
+                let normal = manifold.data.normal * sign;
+                if normal.y < 0.0 || normal.y >= min_y || manifold.data.solver_contacts.is_empty() {
+                    continue;
+                }
+                let horizontal = Vec3::new(normal.x, 0.0, normal.z);
+                let downhill = horizontal.normalize_or_zero();
+                let speed = velocity.dot(downhill);
+                if speed >= 0.0 {
+                    continue;
+                }
+
+                // A low lip can give the rounded foot a steep contact normal.
+                // A continuous slope also intersects a horizontal ray from the
+                // bottom sphere's center at radius / sin(slope angle).
+                let ray = Ray::new(foot_center, (-downhill).into());
+                let reach = (capsule.radius + 0.02) / horizontal.length();
+                if surface.shape().cast_ray(surface.position(), &ray, reach, false).is_some() {
+                    *velocity -= downhill * speed;
+                }
+            }
+        }
+    }
+
+    pub fn evaluate_commands(
+        &mut self,
+        em: &mut EntityManager,
+        cb: &mut CommandBuffer,
+        config: &PhysicsConfig,
+    ) {
+        let min_y = config.min_climb_normal_y();
         let mut by_target: HashMap<usize, Vec<PhysCmd>> = HashMap::new();
         let phys_cmds = std::mem::take(&mut cb.phys);
         for cmd in phys_cmds {
@@ -72,17 +137,34 @@ impl PhysicsState {
             let Some(ph) = em.physics_handles.get(target) else {
                 continue;
             };
+            if em.grounded_states.contains(target) && !em.knockbacks.contains(target) {
+                for cmd in &mut kept {
+                    if let PhysOp::SetLinvel(velocity) = &mut cmd.op {
+                        self.limit_climb(ph.collider, velocity, min_y);
+                    }
+                }
+            }
             let Some(rb) = self.rigid_body_set.get_mut(ph.rigid_body) else {
                 continue;
+            };
+
+            // Leave vertical motion to physics on jump, impulse and body-type changes.
+            let adhesion_y = if rb.is_dynamic()
+                && !em.knockbacks.contains(target)
+                && kept.iter().all(|cmd| {
+                    matches!(cmd.op, PhysOp::SetLinvel(_) | PhysOp::SetRotation(_))
+                })
+            {
+                em.grounded_states.get(target).and_then(|gs| gs.adhesion_velocity_y)
+            } else {
+                None
             };
 
             for cmd in kept {
                 match cmd.op {
                     PhysOp::SetLinvel(v) => {
-                        // grab current so we don't touch y
-                        let cur = *rb.linvel();
-                        let vv: rapier3d::math::Vector<rapier3d::math::Real> = v.into();
-                        rb.set_linvel(rapier3d::na::Vector3::new(vv.x, cur.y, vv.z), true);
+                        let y = adhesion_y.unwrap_or(rb.linvel().y);
+                        rb.set_linvel(vector![v.x, y, v.z], true);
                     }
                     PhysOp::ApplyImpulse(v) => rb.apply_impulse(v.into(), true),
                     PhysOp::SetRotation(q) => {
@@ -108,7 +190,7 @@ impl PhysicsState {
         }
     }
 
-    pub fn step(&mut self) {
+    pub fn step(&mut self, config: &PhysicsConfig) {
         self.pipeline.step(
             &self.gravity,
             &self.integration_parameters,
@@ -121,7 +203,7 @@ impl PhysicsState {
             &mut self.multibody_joint_set,
             &mut self.ccd_solver,
             self.query_pipeline.as_mut(),
-            &self.physics_hooks,
+            config,
             &self.event_handler,
         );
     }
@@ -363,7 +445,11 @@ pub fn sync_collider_transforms_with_physics(em: &mut EntityManager, ps: &mut Ph
     }
 }
 
-pub fn grounding_solver(em: &mut EntityManager, ps: &PhysicsState) {
+pub fn grounding_solver(em: &mut EntityManager, ps: &PhysicsState, config: &PhysicsConfig) {
+    const RAY_OFFSET: f32 = 0.02;
+    let snap_distance = config.ground_snap_distance.max(0.0);
+    let strength = config.ground_adhesion_strength.clamp(0.0, 1.0);
+    let min_y = config.min_climb_normal_y();
     let ids = vec![
         em.get_ids_for_faction("Enemy"),
         em.get_ids_for_faction("Player"),
@@ -372,19 +458,17 @@ pub fn grounding_solver(em: &mut EntityManager, ps: &PhysicsState) {
 
     for id in ids.iter() {
         let ph = em.physics_handles.get(*id).unwrap();
-        // let ch = ph.collider;
         let rb_handle = ph.rigid_body;
 
         let trans = em.transforms.get(*id).unwrap();
         let colliders = &ps.collider_set;
         let bodies = &ps.rigid_body_set;
         let query = ps.query_pipeline.as_ref().unwrap();
-        //let r = collider.radius;
         let gs = em.grounded_states.get_mut(*id).unwrap();
         let position = trans.position;
 
         let ray = Ray::new(
-            point![position.x, position.y + 0.02, position.z],
+            point![position.x, position.y + RAY_OFFSET, position.z],
             vector![0.0, -1.0, 0.0],
         );
 
@@ -394,19 +478,44 @@ pub fn grounding_solver(em: &mut EntityManager, ps: &PhysicsState) {
                 GROUP_TERRAIN.into(),
             ))
             .exclude_rigid_body(rb_handle)
-            .exclude_sensors()
-            .into();
+            .exclude_sensors();
 
         let dist = match gs.is_grounded {
-            true => gs.ray_length_grounded,
+            true => gs.ray_length_grounded.max(RAY_OFFSET + snap_distance),
             false => gs.ray_length_airborne,
         };
 
         let prev = gs.is_grounded;
-        let result = query.cast_ray(bodies, colliders, &ray, dist, true, filter);
+        let result = query.cast_ray_and_get_normal(bodies, colliders, &ray, dist, true, filter);
 
         gs.is_grounded = result.is_some();
         gs.just_landed = !prev && gs.is_grounded;
         gs.just_left = prev && !gs.is_grounded;
+        gs.adhesion_velocity_y = None;
+        let Some((_, hit)) = result else { continue };
+        let gap = (hit.time_of_impact - RAY_OFFSET).max(0.0);
+        if !prev
+            || gap > snap_distance
+            || hit.normal.y <= 0.0
+            || hit.normal.y < min_y
+            || em.player_controllers.get(*id).is_some_and(|c| c.jump_command_issued)
+        {
+            continue;
+        }
+
+        let velocity = bodies[rb_handle].linvel();
+        let normal = hit.normal;
+        // Keep the vertical speed needed to travel uphill. A rounded foot sits
+        // above the center ray's hit on a slope even when it touches the surface.
+        let uphill = -(velocity.x * normal.x + velocity.z * normal.z) / normal.y;
+        let Some(capsule) = colliders[ph.collider].shape().as_capsule() else {
+            continue;
+        };
+        let clearance = (gap - capsule.radius * (normal.y.recip() - 1.0)).max(0.0);
+        // Close small gaps gradually so a single low sample cannot launch us downward.
+        let target_y = uphill.max(0.0) - (clearance / ps.integration_parameters.dt).min(1.5);
+        if velocity.y > target_y {
+            gs.adhesion_velocity_y = Some(velocity.y - strength * (velocity.y - target_y));
+        }
     }
 }

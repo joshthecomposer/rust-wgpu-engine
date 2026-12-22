@@ -790,7 +790,7 @@ impl EntityManager {
         let offset = 0.039;
 
         let builder = ColliderBuilder::capsule_y(capsule_half_height, r)
-            // let collider = ColliderBuilder::cylinder(cyl.h * 0.5, cyl.r)
+            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
             .active_collision_types(ActiveCollisionTypes::all())
             // TODO: This is a hacky way to fix the fact that colliders are centered at half height
             // by default. Likely there is a better way to fix this?
@@ -867,6 +867,7 @@ impl EntityManager {
                 just_landed: false,
                 ray_length_grounded: 0.25,
                 ray_length_airborne: 0.06,
+                adhesion_velocity_y: None,
             },
         );
 
@@ -1168,10 +1169,14 @@ impl EntityManager {
 
         let body = RigidBodyBuilder::fixed().position(iso).build();
 
-        let collider = ColliderBuilder::trimesh(vertices, indices)
-            .unwrap()
-            .active_collision_types(ActiveCollisionTypes::all())
-            .build();
+        let collider = ColliderBuilder::trimesh_with_flags(
+            vertices,
+            indices,
+            TriMeshFlags::FIX_INTERNAL_EDGES,
+        )
+        .unwrap()
+        .active_collision_types(ActiveCollisionTypes::all())
+        .build();
 
         let body_handle = ps.rigid_body_set.insert(body);
         let collider_handle =

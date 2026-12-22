@@ -345,7 +345,7 @@ impl Game {
             let cam_basis = self.world.camera.basis_for_sim();
 
             if !self.paused {
-                physics::grounding_solver(&mut self.world.ecs, &self.physics);
+                physics::grounding_solver(&mut self.world.ecs, &self.physics, &self.config.physics);
 
                 match self.world.camera.move_state {
                     CameraState::Third | CameraState::Locked => {
@@ -426,11 +426,14 @@ impl Game {
                     _ => {}
                 }
 
-                self.physics
-                    .evaluate_commands(&mut self.world.ecs, &mut self.command_buffer);
+                self.physics.evaluate_commands(
+                    &mut self.world.ecs,
+                    &mut self.command_buffer,
+                    &self.config.physics,
+                );
 
                 crate::ragdoll::apply_joint_resistance(&self.world.ecs, &mut self.physics);
-                self.physics.step();
+                self.physics.step(&self.config.physics);
 
                 physics::sync_transforms_from_physics(&mut self.world.ecs, &self.physics);
                 physics::sync_collider_transforms_with_physics(
