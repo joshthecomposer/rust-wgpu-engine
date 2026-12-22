@@ -90,10 +90,9 @@ fn resolve_melee_hits_for_source(
         None => return,
     };
 
-    let yaw = match em.yaws.get(source_id) {
-        Some(y) => *y,
-        None => return,
-    };
+    if !em.yaws.contains(source_id) {
+        return;
+    }
 
     let source_faction = match em.factions.get(source_id) {
         Some(f) => f.clone(),
@@ -166,9 +165,9 @@ fn resolve_melee_hits_for_source(
             continue;
         }
 
-        let Some(rb_handle) = em.physics_handles.get(victim_id).map(|ph| ph.rigid_body) else {
+        if !em.physics_handles.contains(victim_id) {
             continue;
-        };
+        }
 
         apply_damage_payload(
             em,
@@ -270,7 +269,7 @@ fn resolve_damage_volume_hits(
     cmds: &mut CommandBuffer,
     dt: f32,
 ) {
-    let (source, payload) = {
+    let (source, source_anim, payload) = {
         let dv = em.damage_volumes.get_mut(dv_id).unwrap();
 
         if dv
@@ -287,7 +286,7 @@ fn resolve_damage_volume_hits(
         }
 
         dv.ticker.tick_accumulator -= dv.ticker.tick_ttl;
-        (dv.source.clone(), dv.damage_payload.clone())
+        (dv.source.clone(), dv.source_anim, dv.damage_payload.clone())
     };
 
     let Some(source_id) = source.entity_id() else {
@@ -365,6 +364,9 @@ fn resolve_damage_volume_hits(
             continue;
         }
 
+        let spin_hit = source_anim == AnimationType::Spin2Win
+            && victim_faction == "Enemy"
+            && em.healths.get(victim_id).is_some_and(|hp| *hp > 0.0);
         apply_damage_payload(
             em,
             cmds,
@@ -374,6 +376,14 @@ fn resolve_damage_volume_hits(
             &payload,
             ps,
         );
+        if spin_hit && em.healths.get(victim_id).is_some_and(|hp| *hp <= 0.0) {
+            if let Some(enemy) = em.enemy_controllers.get_mut(victim_id) {
+                let center = em.transforms.get(source_id).unwrap().position;
+                let target = em.transforms.get(victim_id).unwrap().position;
+                let outward = (target - center).with_y(0.0).normalize_or_zero();
+                enemy.severed_head_velocity = Some(outward.with_y(0.8) * 1.6);
+            }
+        }
     }
 }
 

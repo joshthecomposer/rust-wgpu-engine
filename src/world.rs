@@ -23,6 +23,7 @@ use crate::{
 pub struct ModelId(usize);
 
 pub struct AnimationTemplate {
+    pub severed_model: Option<Model>,
     pub skeleton: Bone,
     pub animator: Animator,
     pub library: AnimationLibrary,
@@ -74,7 +75,7 @@ impl WorldAssets {
                 continue;
             }
 
-            let animation = ty.bone_path.as_ref().filter(|p| !p.is_empty()).map(|path| {
+            let mut animation = ty.bone_path.as_ref().filter(|p| !p.is_empty()).map(|path| {
                 let hand = ty.item_bones.as_ref().map(|bones| bones.rh.as_str());
                 let (skeleton, mut animator, library, rh) =
                     data_loader::import_bone_data(path, false, hand);
@@ -84,6 +85,7 @@ impl WorldAssets {
                     animator.root_motion_state.root_bone = root.clone();
                 }
                 AnimationTemplate {
+                    severed_model: None,
                     skeleton,
                     animator,
                     library,
@@ -95,6 +97,9 @@ impl WorldAssets {
                 .as_ref()
                 .map_or(&[][..], |a| a.library.bones.as_slice());
             let model = data_loader::import_model_data(&ty.mesh_path, bones, ctx);
+            if let Some(template) = &mut animation {
+                template.severed_model = template.ragdoll.severed_model(ctx.device, &model);
+            }
             let id = ModelId(models.len());
             model_ids.insert(name.clone(), id);
             models.push(ModelAsset { model, animation });

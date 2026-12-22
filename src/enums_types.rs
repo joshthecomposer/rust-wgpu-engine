@@ -242,6 +242,7 @@ pub struct StaggerState {
 
 #[derive(Debug)]
 pub struct EnemyController {
+    pub severed_head_velocity: Option<Vec3>,
     pub stagger: StaggerConfig,
     pub reaction: StaggerState,
     pub desired_action: Option<ActionKind>,
@@ -268,6 +269,7 @@ impl EnemyController {
 impl Default for EnemyController {
     fn default() -> Self {
         Self {
+            severed_head_velocity: None,
             stagger: StaggerConfig::default(),
             reaction: StaggerState::default(),
             desired_action: None,

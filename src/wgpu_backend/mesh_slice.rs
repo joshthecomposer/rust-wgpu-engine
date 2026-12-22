@@ -16,8 +16,9 @@ pub fn halve(device: &wgpu::Device, source: &Model) -> (Model, Model, Vec3) {
         } else if triangle.iter().all(|v| v.position[1] >= height) {
             upper.extend(triangle);
         } else {
-            clip(triangle, height, false, &mut lower);
-            clip(triangle, height, true, &mut upper);
+            let distances = triangle.map(|v| v.position[1] - height);
+            clip(triangle, distances, false, None, &mut lower);
+            clip(triangle, distances, true, None, &mut upper);
         }
     }
     let (min, max) = bounds(&upper);
@@ -38,14 +39,76 @@ fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {
     (min, max)
 }
 
-fn clip(triangle: [Vertex; 3], height: f32, above: bool, out: &mut Vec<Vertex>) {
+// Cut where the two sides have equal skinning influence. Keep both halves
+// in one draw, but never let a triangle follow both rigid bodies.
+pub fn split_skin(
+    device: &wgpu::Device,
+    source: &Model,
+    head: i32,
+    neck: i32,
+    belongs_to_head: impl Fn(i32) -> bool,
+) -> Option<Model> {
+    let mut vertices = Vec::with_capacity(source.indices.len());
+    let mut has_head = false;
+    for indices in source.indices.chunks_exact(3) {
+        let triangle = [indices[0], indices[1], indices[2]].map(|i| source.vertices[i as usize]);
+        let distances = triangle.map(|v| {
+            let mut balance = 0.0;
+            for (id, weight) in v.bone_ids.into_iter().zip(v.bone_weights) {
+                if id >= 0 {
+                    balance += if belongs_to_head(id) { weight } else { -weight };
+                }
+            }
+            balance
+        });
+        let mut body = triangle;
+        for (v, distance) in body.iter_mut().zip(distances) {
+            if distance == 0.0 && v.bone_ids.iter().any(|&id| belongs_to_head(id)) {
+                bind_to(v, neck);
+            }
+            for id in &mut v.bone_ids {
+                if belongs_to_head(*id) {
+                    *id = neck;
+                }
+            }
+        }
+        if distances.iter().all(|d| *d <= 0.0) {
+            vertices.extend(body);
+            continue;
+        }
+        has_head = true;
+        if distances.iter().any(|d| *d < 0.0) {
+            clip(body, distances, false, Some(neck), &mut vertices);
+        }
+        let mut detached = triangle;
+        for v in &mut detached {
+            bind_to(v, head);
+        }
+        clip(detached, distances, true, Some(head), &mut vertices);
+    }
+    has_head.then(|| upload(device, source, vertices))
+}
+
+fn bind_to(v: &mut Vertex, bone: i32) {
+    v.bone_ids.fill(-1);
+    v.bone_ids[0] = bone;
+    v.bone_weights.fill(0.0);
+    v.bone_weights[0] = 1.0;
+}
+
+fn clip(
+    triangle: [Vertex; 3],
+    distances: [f32; 3],
+    above: bool,
+    seam_bone: Option<i32>,
+    out: &mut Vec<Vertex>,
+) {
     // Walk in winding order, then triangulate the resulting triangle or quad.
     let mut polygon = [triangle[0]; 4];
     let mut count = 0;
     let mut a = triangle[2];
-    for b in triangle {
-        let da = a.position[1] - height;
-        let db = b.position[1] - height;
+    let mut da = distances[2];
+    for (b, db) in triangle.into_iter().zip(distances) {
         if da * db < 0.0 {
             let t = da / (da - db);
             polygon[count] = Vertex {
@@ -57,6 +120,9 @@ fn clip(triangle: [Vertex; 3], height: f32, above: bool, out: &mut Vec<Vertex>) 
                 uv: Vec2::from(a.uv).lerp(b.uv.into(), t).to_array(),
                 ..a
             };
+            if let Some(bone) = seam_bone {
+                bind_to(&mut polygon[count], bone);
+            }
             count += 1;
         }
         if db == 0.0 || (db > 0.0) == above {
@@ -64,6 +130,7 @@ fn clip(triangle: [Vertex; 3], height: f32, above: bool, out: &mut Vec<Vertex>) 
             count += 1;
         }
         a = b;
+        da = db;
     }
     for i in 2..count {
         out.extend([polygon[0], polygon[i - 1], polygon[i]]);

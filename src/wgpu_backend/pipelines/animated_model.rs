@@ -51,7 +51,16 @@ impl AnimatedModelResources {
 
         for entry in em.animators.iter() {
             let id = entry.key();
-            let model = &assets.model(*em.model_ids.get(id).unwrap()).model;
+            let asset = assets.model(*em.model_ids.get(id).unwrap());
+            let model = if em.ragdolls.get(id).is_some_and(|r| r.head_detached) {
+                asset
+                    .animation
+                    .as_ref()
+                    .and_then(|a| a.severed_model.as_ref())
+                    .unwrap_or(&asset.model)
+            } else {
+                &asset.model
+            };
             let animator = entry.value();
             let anim = animator.get_current_animation().unwrap();
             let curr = em.transforms.get(id).unwrap();

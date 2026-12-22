@@ -16,6 +16,7 @@ const CORPSE_SECONDS: f32 = 120.0;
 
 #[derive(Debug, Default)]
 pub struct Definition {
+    head: Option<usize>,
     parts: Vec<Part>,
     // Indexed by skinning ID, including sockets and other unsimulated bones.
     owners: Vec<usize>,
@@ -160,6 +161,22 @@ pub fn apply_joint_resistance(em: &EntityManager, ps: &mut PhysicsState) {
 }
 
 impl Definition {
+    pub fn severed_model(
+        &self,
+        device: &wgpu::Device,
+        model: &crate::wgpu_backend::model::Model,
+    ) -> Option<crate::wgpu_backend::model::Model> {
+        let head = self.head?;
+        let parent = self.parts[head].parent.as_ref()?.0;
+        crate::wgpu_backend::mesh_slice::split_skin(
+            device,
+            model,
+            self.parts[head].bone as i32,
+            self.parts[parent].bone as i32,
+            |id| self.owners.get(id as usize) == Some(&head),
+        )
+    }
+
     pub fn build(root: &Bone, scale: Vec3, rig: &HumanoidRig) -> Self {
         let mut def = Self::default();
         def.visit(root, scale, None, rig);
@@ -185,6 +202,9 @@ impl Definition {
         let owner = if parent.is_none() || head || (!helper && length > 0.06 && length.is_finite())
         {
             let index = self.parts.len();
+            if head && parent.is_some() {
+                self.head = Some(index);
+            }
             let shape = if head || length < 0.06 || !length.is_finite() {
                 if head && role == Role::Neck {
                     SharedShape::capsule([0., 0.04, 0.].into(), [0., 0.16, 0.].into(), 0.105)
@@ -243,6 +263,7 @@ impl Definition {
 }
 
 pub struct Active {
+    pub head_detached: bool,
     remaining: f32,
     bodies: Vec<RigidBodyHandle>,
     drives: Vec<JointDrive>,
@@ -299,19 +320,25 @@ pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: 
     while let Some(id) = em.pending_deaths.pop() {
         // Release both hands before the item system enables dropped-item physics.
         em.drop_active_items(id);
-        let Some(def) = em
+        let Some(template) = em
             .model_ids
             .get(id)
             .and_then(|model| assets.model(*model).animation.as_ref())
-            .map(|template| &template.ragdoll)
         else {
             em.entity_trashcan.push(id);
             continue;
         };
+        let def = &template.ragdoll;
+        let head_velocity = em
+            .enemy_controllers
+            .get(id)
+            .and_then(|enemy| enemy.severed_head_velocity)
+            .filter(|_| template.severed_model.is_some());
         let t = em.transforms.get(id).unwrap();
         let root = em.skellingtons.get(id).unwrap();
         let world = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
         let mut active = Active {
+            head_detached: head_velocity.is_some(),
             remaining: CORPSE_SECONDS,
             drives: Vec::with_capacity(def.parts.len()),
             bodies: Vec::with_capacity(def.parts.len()),
@@ -327,7 +354,7 @@ pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: 
         }
         let animator = em.animators.get(id).unwrap();
         let pose = &animator.get_current_animation().unwrap().current_pose;
-        for part in &def.parts {
+        for (index, part) in def.parts.iter().enumerate() {
             let pos = world.transform_point3(
                 root.global_transform_by_id(part.bone)
                     .unwrap()
@@ -357,7 +384,11 @@ pub fn activate(em: &mut EntityManager, assets: &crate::world::WorldAssets, ps: 
                 .build();
             ps.collider_set
                 .insert_with_parent(collider, handle, &mut ps.rigid_body_set);
-            if let Some((p, profile, mut joint)) = part.parent {
+            if let Some(kick) = head_velocity.filter(|_| def.head == Some(index)) {
+                let body = &mut ps.rigid_body_set[handle];
+                body.set_linvel(velocity + Vector::new(kick.x, kick.y, kick.z), true);
+                body.set_angvel(Vector::new(kick.z, 0.0, -kick.x) * 3.0, true);
+            } else if let Some((p, profile, mut joint)) = part.parent {
                 let parent = active.bodies[p];
                 let a = &ps.rigid_body_set[parent];
                 let b = &ps.rigid_body_set[handle];
