@@ -1,57 +1,23 @@
-use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
-
 const MAX_BLOOM_MIPS: u32 = 4;
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct BloomParams {
-    texel_size: [f32; 2],
-    _pad0: [f32; 2],
-}
-
-struct BloomMip {
-    view: wgpu::TextureView,
-    width: u32,
-    height: u32,
-}
 
 pub struct BloomResources {
     _texture: wgpu::Texture,
     _sampler: wgpu::Sampler,
-    params_buffer: wgpu::Buffer,
     _bind_group_layout: wgpu::BindGroupLayout,
     source_bind_group: wgpu::BindGroup,
     mip_bind_groups: Vec<wgpu::BindGroup>,
-    mips: Vec<BloomMip>,
-    source_width: u32,
-    source_height: u32,
+    mips: Vec<wgpu::TextureView>,
     downsample_pipeline: wgpu::RenderPipeline,
     upsample_pipeline: wgpu::RenderPipeline,
 }
 
 impl BloomResources {
     pub fn output_view(&self) -> &wgpu::TextureView {
-        &self.mips[0].view
+        &self.mips[0]
     }
 
-    pub fn render<'a>(
-        &'a self,
-        encoder: &mut wgpu::CommandEncoder,
-        queue: &wgpu::Queue,
-    ) -> &'a wgpu::TextureView {
+    pub fn render(&self, encoder: &mut wgpu::CommandEncoder) {
         for mip_index in 0..self.mips.len() {
-            let (source_width, source_height) = if mip_index == 0 {
-                (self.source_width, self.source_height)
-            } else {
-                (
-                    self.mips[mip_index - 1].width,
-                    self.mips[mip_index - 1].height,
-                )
-            };
-
-            self.write_params(queue, source_width, source_height);
-
             let bind_group = if mip_index == 0 {
                 &self.source_bind_group
             } else {
@@ -61,7 +27,7 @@ impl BloomResources {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bloom_downsample"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.mips[mip_index].view,
+                    view: &self.mips[mip_index],
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
@@ -80,16 +46,10 @@ impl BloomResources {
         }
 
         for mip_index in (1..self.mips.len()).rev() {
-            self.write_params(
-                queue,
-                self.mips[mip_index].width,
-                self.mips[mip_index].height,
-            );
-
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bloom_upsample"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.mips[mip_index - 1].view,
+                    view: &self.mips[mip_index - 1],
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations {
@@ -106,19 +66,6 @@ impl BloomResources {
             pass.set_bind_group(0, &self.mip_bind_groups[mip_index], &[]);
             pass.draw(0..3, 0..1);
         }
-
-        self.output_view()
-    }
-
-    fn write_params(&self, queue: &wgpu::Queue, source_width: u32, source_height: u32) {
-        let params = BloomParams {
-            texel_size: [
-                1.0 / source_width.max(1) as f32,
-                1.0 / source_height.max(1) as f32,
-            ],
-            _pad0: [0.0; 2],
-        };
-        queue.write_buffer(&self.params_buffer, 0, bytemuck::bytes_of(&params));
     }
 }
 
@@ -159,15 +106,6 @@ pub fn build(
         ..Default::default()
     });
 
-    let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("bloom_params"),
-        contents: bytemuck::bytes_of(&BloomParams {
-            texel_size: [1.0 / width.max(1) as f32, 1.0 / height.max(1) as f32],
-            _pad0: [0.0; 2],
-        }),
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-    });
-
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("bloom_bind_group_layout"),
         entries: &[
@@ -187,29 +125,17 @@ pub fn build(
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
         ],
     });
 
     let mips = (0..mip_count)
-        .map(|level| BloomMip {
-            view: texture.create_view(&wgpu::TextureViewDescriptor {
+        .map(|level| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("bloom_mip_view"),
                 base_mip_level: level,
                 mip_level_count: Some(1),
                 ..Default::default()
-            }),
-            width: mip_size(base_width, level),
-            height: mip_size(base_height, level),
+            })
         })
         .collect::<Vec<_>>();
 
@@ -218,7 +144,6 @@ pub fn build(
         &bind_group_layout,
         source_view,
         &sampler,
-        &params_buffer,
         Some("bloom_source_bind_group"),
     );
 
@@ -228,9 +153,8 @@ pub fn build(
             make_bind_group(
                 device,
                 &bind_group_layout,
-                &mip.view,
+                mip,
                 &sampler,
-                &params_buffer,
                 Some("bloom_mip_bind_group"),
             )
         })
@@ -270,13 +194,10 @@ pub fn build(
     BloomResources {
         _texture: texture,
         _sampler: sampler,
-        params_buffer,
         _bind_group_layout: bind_group_layout,
         source_bind_group,
         mip_bind_groups,
         mips,
-        source_width: width.max(1),
-        source_height: height.max(1),
         downsample_pipeline,
         upsample_pipeline,
     }
@@ -287,7 +208,6 @@ fn make_bind_group(
     layout: &wgpu::BindGroupLayout,
     view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
-    params_buffer: &wgpu::Buffer,
     label: Option<&str>,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -301,10 +221,6 @@ fn make_bind_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: params_buffer.as_entire_binding(),
             },
         ],
     })
@@ -360,8 +276,4 @@ fn mip_count(width: u32, height: u32) -> u32 {
     }
 
     count
-}
-
-fn mip_size(base: u32, level: u32) -> u32 {
-    (base >> level).max(1)
 }

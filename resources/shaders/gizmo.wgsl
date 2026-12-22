@@ -45,7 +45,7 @@ struct FragmentOut {
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
 	var out: FragmentOut;
-	out.color = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+	out.color = apply_fog(vec4<f32>(1.0, 0.0, 0.0, 1.0), fog_factor(in.clip_position));
 	out.bright = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 	return out;
 }

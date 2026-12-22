@@ -44,6 +44,10 @@ pub struct WorldAssets {
 }
 
 impl WorldAssets {
+    pub fn projectile_model_id(&self) -> Option<ModelId> {
+        self.model_ids.get("SphereProjectile").copied()
+    }
+
     pub fn model_id(&self, name: &str) -> ModelId {
         self.model_ids[name]
     }

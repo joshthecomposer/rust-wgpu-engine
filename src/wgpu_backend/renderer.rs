@@ -170,7 +170,6 @@ impl Renderer {
             SCENE_HDR_FORMAT,
             BRIGHT_FORMAT,
             initial_hdr_params,
-            &depth_texture.view,
         );
 
         let bloom = bloom::build(
@@ -180,7 +179,7 @@ impl Renderer {
             BRIGHT_FORMAT,
             hdr.bright_view(),
         );
-        hdr.set_bloom_view(&device, bloom.output_view(), &depth_texture.view);
+        hdr.set_bloom_view(&device, bloom.output_view());
 
         let scene_hdr_format = hdr.scene_format;
 
@@ -289,7 +288,6 @@ impl Renderer {
             SCENE_HDR_FORMAT,
             BRIGHT_FORMAT,
             hdr_params,
-            &self.depth_texture.view,
         );
 
         self.bloom = bloom::build(
@@ -300,11 +298,7 @@ impl Renderer {
             self.hdr.bright_view(),
         );
 
-        self.hdr.set_bloom_view(
-            &self.device,
-            self.bloom.output_view(),
-            &self.depth_texture.view,
-        );
+        self.hdr.set_bloom_view(&self.device, self.bloom.output_view());
     }
 
     fn begin_frame(
@@ -429,6 +423,7 @@ impl Renderer {
             &self.queue,
             em,
             assets,
+            self.render_gizmos,
             alpha,
             &mut self.world_draws.static_scratch,
             &mut static_batches,
@@ -587,7 +582,7 @@ impl Renderer {
             }
         }
 
-        let _bloom_view = self.bloom.render(&mut encoder, &self.queue);
+        self.bloom.render(&mut encoder);
 
         self.hdr.write_params(
             &self.queue,
@@ -596,7 +591,6 @@ impl Renderer {
                 bloom_strength: 0.1,
                 hdr_enabled: HDR_ENABLED,
                 _pad0: 0,
-                inv_proj: camera.uniform.inv_proj,
             },
         );
 

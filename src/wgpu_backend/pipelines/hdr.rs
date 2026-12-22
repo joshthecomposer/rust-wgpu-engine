@@ -12,7 +12,6 @@ pub struct HdrCompositeParams {
     pub bloom_strength: f32,
     pub hdr_enabled: u32,
     pub _pad0: u32,
-    pub inv_proj: [[f32; 4]; 4],
 }
 
 impl HdrCompositeParams {
@@ -22,7 +21,6 @@ impl HdrCompositeParams {
             bloom_strength: 0.1,
             hdr_enabled: 1,
             _pad0: 0,
-            inv_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
         }
     }
 }
@@ -79,21 +77,13 @@ impl HdrResources {
         queue.write_buffer(&self.composite_uniforms, 0, bytemuck::bytes_of(&params));
     }
 
-    pub fn set_bloom_view(
-        &mut self,
-        device: &wgpu::Device,
-        bloom_view: &wgpu::TextureView,
-        depth_attachment_view: &wgpu::TextureView,
-    ) {
-        let fog_depth_view = depth_attachment_view;
-
+    pub fn set_bloom_view(&mut self, device: &wgpu::Device, bloom_view: &wgpu::TextureView) {
         self.composite_bind_group = create_composite_bind_group(
             device,
             &self.composite_layout,
             &self.scene_color.view,
             &self.scene_color.sampler,
             &self.composite_uniforms,
-            fog_depth_view,
             bloom_view,
         );
     }
@@ -150,7 +140,6 @@ pub fn build(
     scene_format: wgpu::TextureFormat,
     bright_format: wgpu::TextureFormat,
     initial_params: HdrCompositeParams,
-    depth_view: &wgpu::TextureView,
 ) -> HdrResources {
     let scene_color = create_scene_hdr_texture(
         device,
@@ -210,17 +199,6 @@ pub fn build(
         binding: 3,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Depth,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    });
-
-    layout_entries.push(wgpu::BindGroupLayoutEntry {
-        binding: 4,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
@@ -233,15 +211,12 @@ pub fn build(
         entries: &layout_entries,
     });
 
-    let fog_depth_for_bind = depth_view;
-
     let composite_bind_group = create_composite_bind_group(
         device,
         &composite_layout,
         &scene_color.view,
         &scene_color.sampler,
         &composite_uniforms,
-        fog_depth_for_bind,
         &scene_bright.view,
     );
 
@@ -307,7 +282,6 @@ fn create_composite_bind_group(
     scene_view: &wgpu::TextureView,
     scene_sampler: &wgpu::Sampler,
     composite_uniforms: &wgpu::Buffer,
-    fog_depth_view: &wgpu::TextureView,
     bloom_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -328,10 +302,6 @@ fn create_composite_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(fog_depth_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
                 resource: wgpu::BindingResource::TextureView(bloom_view),
             },
         ],

@@ -163,7 +163,10 @@ pub fn build(
         }],
     });
 
-    let shader_wgsl: &str = include_str!("../../../resources/shaders/model/animated_model.wgsl");
+    let shader_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/model/animated_model.wgsl"),
+    );
 
     let shader = wgpu::ShaderModuleDescriptor {
         label: Some("Animated Model Shader"),

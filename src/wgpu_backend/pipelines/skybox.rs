@@ -185,7 +185,10 @@ pub fn build(
         }],
     };
 
-    let sky_wgsl: &str = include_str!("../../../resources/shaders/skybox.wgsl");
+    let sky_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/skybox.wgsl"),
+    );
 
     let shader = wgpu::ShaderModuleDescriptor {
         label: Some("Skybox shader"),

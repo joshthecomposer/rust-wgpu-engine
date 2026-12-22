@@ -32,6 +32,7 @@ impl StaticModelResources {
         queue: &wgpu::Queue,
         em: &EntityManager,
         assets: &'a crate::world::WorldAssets,
+        render_gizmos: bool,
         alpha: f32,
         scratch: &mut Vec<InstanceUniform>,
         out: &mut Vec<StaticBatch<'a>>,
@@ -42,7 +43,13 @@ impl StaticModelResources {
         let stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
         let mut offset: wgpu::BufferAddress = 0;
 
-        for (model_id, ids) in em.static_batches() {
+        // Both the shadow and scene passes consume these batches.
+        let hidden_model = if render_gizmos {
+            None
+        } else {
+            assets.projectile_model_id()
+        };
+        for (model_id, ids) in em.static_batches(hidden_model) {
             let model = &assets.model(model_id).model;
             let batch_start = scratch.len();
             for id in ids {
@@ -107,7 +114,10 @@ pub fn build(
     bright_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
 ) -> StaticModelResources {
-    let shader_wgsl: &str = include_str!("../../../resources/shaders/model/static_model.wgsl");
+    let shader_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/model/static_model.wgsl"),
+    );
 
     let shader = wgpu::ShaderModuleDescriptor {
         label: Some("Static Model Shader"),

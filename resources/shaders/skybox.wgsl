@@ -37,7 +37,8 @@ struct FragmentOut {
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
 	var out: FragmentOut;
-	out.color = textureSample(env_map, env_sampler, normalize(in.tex_coords));
+	let sky = textureSample(env_map, env_sampler, normalize(in.tex_coords));
+	out.color = apply_fog(sky, 0.85);
 	out.bright = vec4<f32>(0.0);
     return out;
 }

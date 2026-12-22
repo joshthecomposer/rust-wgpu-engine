@@ -276,7 +276,10 @@ pub fn build(
     bright_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
 ) -> ParticleResources {
-    let shader_source: &str = include_str!("../../../resources/shaders/particles.wgsl");
+    let shader_source: &str = concat!(
+        include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/particles.wgsl"),
+    );
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Particles Shader"),

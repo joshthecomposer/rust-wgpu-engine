@@ -221,8 +221,9 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
 
 	var out: FragmentOut;
 
-	out.color = lit;
+	let fog = fog_factor(in.clip_position);
+	out.color = apply_fog(lit, fog);
 
-	out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5), lit.a);
+	out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * (1.0 - fog), lit.a);
 	return out;
 }

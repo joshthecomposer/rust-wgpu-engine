@@ -1,11 +1,5 @@
-struct BloomParams {
-    texel_size: vec2<f32>,
-    _pad0: vec2<f32>,
-}
-
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
 @group(0) @binding(1) var src_sampler: sampler;
-@group(0) @binding(2) var<uniform> params: BloomParams;
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -26,7 +20,7 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
 
 @fragment
 fn fs_downsample(in: VsOut) -> @location(0) vec4<f32> {
-    let t = params.texel_size;
+    let t = vec2<f32>(1.0) / vec2<f32>(textureDimensions(src_tex, 0));
     let uv = in.uv;
 
     let a = textureSample(src_tex, src_sampler, uv);
@@ -55,7 +49,7 @@ fn fs_downsample(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_upsample(in: VsOut) -> @location(0) vec4<f32> {
-    let t = params.texel_size;
+    let t = vec2<f32>(1.0) / vec2<f32>(textureDimensions(src_tex, 0));
     let uv = in.uv;
 
     var color = textureSample(src_tex, src_sampler, uv + vec2<f32>(-1.0, -1.0) * t) * 0.0625;

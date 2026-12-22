@@ -17,7 +17,10 @@ pub fn build(
     bright_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
 ) -> GizmoPipeline {
-    let gizmo_wgsl: &str = include_str!("../../../resources/shaders/gizmo.wgsl");
+    let gizmo_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/gizmo.wgsl"),
+    );
 
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Gizmo Shader"),
