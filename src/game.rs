@@ -526,7 +526,8 @@ impl Game {
                             self.paused = !self.paused;
                         }
 
-                        // F toggles camera mode (Free <-> Third <-> Locked)
+                        // Camera cycling is desktop-only.
+                        #[cfg(not(target_arch = "wasm32"))]
                         if keycode == KeyCode::KeyF && *state == ElementState::Pressed {
                             let maybe_player_id = self
                                 .world

@@ -122,7 +122,11 @@ impl Camera {
 
             last_f_state: true,
 
-            move_state: CameraState::Free,
+            move_state: if cfg!(target_arch = "wasm32") {
+                CameraState::Third
+            } else {
+                CameraState::Free
+            },
 
             distance_from_target: 5.0,
 
