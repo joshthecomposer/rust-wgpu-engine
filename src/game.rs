@@ -674,9 +674,12 @@ impl Game {
             self.time.dt,
         );
         self.world.lights.update(&self.time.dt);
-        self.world
-            .particles
-            .update(self.time.dt, &mut self.command_buffer, &self.world.ecs);
+        self.world.particles.update(
+            self.time.dt,
+            &mut self.command_buffer,
+            &self.world.ecs,
+            self.world.camera.position,
+        );
 
         if UI_ENABLED {
             // Custom GPU UI. The gallery branch stays commented out until

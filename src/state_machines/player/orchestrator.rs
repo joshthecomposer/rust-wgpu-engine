@@ -45,17 +45,20 @@ pub fn player_state_orchestrator(
 
     // A grounded evade takes priority even during hitstun or a committed attack.
     let rolling = animator.next_animation == AnimationType::Roll;
-    let can_restart = rolling
-        && animator
-            .get_next_animation()
-            .is_some_and(|a| a.can_interrupt());
+    let roll = animator.animations.get(&AnimationType::Roll);
     if input.lshift_just_pressed()
-        && (!rolling || can_restart)
+        && roll.is_some_and(|clip| {
+            !rolling
+                || clip.can_interrupt()
+                || ctrl
+                    .reaction
+                    .roll_restart_frame
+                    .is_some_and(|frame| clip.current_segment.get() >= frame)
+        })
         && em
             .grounded_states
             .get(player_id)
             .is_some_and(|gs| gs.is_grounded)
-        && animator.animations.contains_key(&AnimationType::Roll)
     {
         animator.cancel_upper_body_layer();
         if let Some(block) = animator.animations.get_mut(&AnimationType::Block) {
@@ -88,7 +91,7 @@ pub fn player_state_orchestrator(
         return;
     }
     if rolling && weap_id.is_none() {
-        if !can_restart {
+        if !roll.is_some_and(|clip| clip.can_interrupt()) {
             return;
         }
         ctrl.control_state = ControlState::Player;

@@ -151,6 +151,7 @@ pub struct PlayerReaction {
     pub stagger_resistance_seconds: f32,
     pub attack_interrupt_through_frame: u32,
     pub roll_invulnerable_through_frame: u32,
+    pub roll_restart_frame: Option<u32>,
 }
 
 impl Default for PlayerReaction {
@@ -160,6 +161,7 @@ impl Default for PlayerReaction {
             stagger_resistance_seconds: 0.65,
             attack_interrupt_through_frame: 4,
             roll_invulnerable_through_frame: 10,
+            roll_restart_frame: None,
         }
     }
 }

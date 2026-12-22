@@ -921,7 +921,8 @@
         "stagger_seconds": 0.32,
         "stagger_resistance_seconds": 0.65,
         "attack_interrupt_through_frame": 4,
-        "roll_invulnerable_through_frame": 10
+        "roll_invulnerable_through_frame": 10,
+        "roll_restart_frame": 18
       },
       "stagger": {
         "max_consecutive_staggers": 2,
@@ -1232,7 +1233,8 @@
         "stagger_seconds": 0.32,
         "stagger_resistance_seconds": 0.65,
         "attack_interrupt_through_frame": 4,
-        "roll_invulnerable_through_frame": 10
+        "roll_invulnerable_through_frame": 10,
+        "roll_restart_frame": 18
       },
       "stagger": {
         "max_consecutive_staggers": 2,

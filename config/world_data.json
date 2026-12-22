@@ -1,4 +1,15 @@
 {
+  "emitters": [
+    {
+      "preset": "AmbientDust",
+      "attachment": "CameraXZ",
+      "offset": [
+        0.0,
+        4.0,
+        0.0
+      ]
+    }
+  ],
   "entities": [
     {
       "entity_type": "Mountain3",
@@ -472,15 +483,15 @@
       "entity_type": "psx_knight",
       "faction": "Player",
       "position": [
-        43.612217,
-        0.51678777,
-        54.148052
+        42.480785,
+        0.39872468,
+        56.009544
       ],
       "rotation": [
         0.0,
-        0.9803495,
+        -0.93304867,
         0.0,
-        0.19726855
+        0.3597501
       ],
       "weapons": null,
       "base_speed": 5.0,
@@ -498,15 +509,15 @@
       "entity_type": "OrcSword",
       "faction": "Item",
       "position": [
-        42.206596,
-        0.47987807,
-        56.866287
+        38.390884,
+        0.42407468,
+        49.522522
       ],
       "rotation": [
-        -0.028444422,
-        -0.023390487,
-        0.6308645,
-        0.7750185
+        -0.013467531,
+        -0.013441543,
+        0.70695853,
+        0.706999
       ],
       "weapons": null,
       "base_speed": null,

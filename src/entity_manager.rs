@@ -359,6 +359,10 @@ impl EntityManager {
         self.entity_types
             .insert(parent_id, instance.entity_type.clone());
 
+        if let Some(name) = &instance.name {
+            self.names.insert(parent_id, name.clone());
+        }
+
         match archetype.hitbox {
             HitboxShape::Cylinder { r, h } => {
                 self.create_cylinder_hitbox_no_physics(r, h, position, scale, parent_id);
@@ -1600,7 +1604,10 @@ impl EntityManager {
     }
 
     pub fn serialize_entity_data(&self, file_name: &str) {
-        let mut wd = WorldData { entities: vec![] };
+        let mut wd = WorldData {
+            entities: vec![],
+            emitters: self.serializable_world_data.emitters.clone(),
+        };
 
         for etype in self.entity_types.iter() {
             if etype.value() == "Terrain" {

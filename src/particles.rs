@@ -4,7 +4,8 @@ use rand::{rng, Rng};
 use crate::{
     command_buffer::{CommandBuffer, PartKind},
     config::{
-        emitter_data::{EmitterBlackboard, EmitterData},
+        emitter_data::{EmitterBlackboard, EmitterData, EmitterOptions, SpawnShape},
+        world_data::Attachment,
         Config,
     },
     entity_manager::EntityManager,
@@ -29,6 +30,7 @@ pub struct Emitter {
     trail_target: Option<PartKind>,
     blade_base: Option<Vec3>,
     pub origin: Vec3,
+    pub options: EmitterOptions,
     pub texture_path: Option<String>,
     pub texture_has_alpha: bool,
     pub colors: Vec<Vec4>,
@@ -44,7 +46,6 @@ pub struct Emitter {
     pub end_scales: Vec<f32>,
     pub scale_powers: Vec<f32>,
 
-    pub editor_blackboard: Option<EmitterBlackboard>,
     pub has_bloom: bool,
 }
 
@@ -67,6 +68,7 @@ impl Emitter {
             trail_target: None,
             blade_base: None,
             origin: Vec3::splat(1.0),
+            options: EmitterOptions::default(),
             texture_path: None,
             texture_has_alpha: true,
             colors: vec![],
@@ -82,7 +84,6 @@ impl Emitter {
             base_scales: vec![],
             end_scales: vec![],
 
-            editor_blackboard: None,
             has_bloom: false,
         }
     }
@@ -91,6 +92,7 @@ impl Emitter {
 // an emitter that is just being previewed in the editor
 #[derive(Debug)]
 pub struct StagedEmitter {
+    definition: EmitterBlackboard,
     pub id: usize,
     pub emitter: Emitter,
 }
@@ -98,6 +100,8 @@ pub struct StagedEmitter {
 pub struct ParticleSystem {
     pub ribbons: RibbonTrails,
     pub emitters: Vec<Emitter>,
+    // One slot per world placement. Keep completed bursts until the world resets.
+    placed: Vec<Option<Emitter>>,
     pub emitter_data: EmitterData,
 
     pub next_staged_id: usize,
@@ -112,6 +116,7 @@ impl ParticleSystem {
         Self {
             ribbons: RibbonTrails::new(),
             emitters: vec![],
+            placed: vec![],
             emitter_data,
 
             next_staged_id: 0,
@@ -127,34 +132,47 @@ impl ParticleSystem {
             .iter()
             .filter(move |_| render_staged)
             .map(|s| &s.emitter);
-        self.emitters.iter().chain(staged_iter)
+        self.placed
+            .iter()
+            .flatten()
+            .filter(|e| e.alive)
+            .chain(self.emitters.iter())
+            .chain(staged_iter)
+    }
+
+    fn create_emitter(ed: &EmitterBlackboard, origin: Vec3, direction: Option<Vec3>) -> Emitter {
+        let mut e = Emitter::new();
+        e.name = ed.name.clone();
+        e.origin = origin;
+        e.gravity = ed.gravity;
+        e.pps = ed.pps;
+        e.options = ed.options;
+        e.texture_path = ed.texture_path.clone();
+        e.texture_has_alpha = ed.texture_has_alpha;
+        e.has_bloom = ed.has_bloom;
+        Self::calculate_particle_data(ed, origin, direction, &mut e);
+
+        // Seed earlier emissions at their actual ages. The update loop discards
+        // expired samples so longer-lived particles are represented correctly.
+        if let Some(rate) = ed.pps.filter(|&r| r > 0 && ed.options.prewarm) {
+            let lifetime = ed.particle_lifetime.max_element();
+            for n in 1..(rate as f32 * lifetime).ceil() as usize {
+                Self::calculate_particle_data(ed, origin, direction, &mut e);
+                let age = n as f32 / rate as f32;
+                e.times_alive[n] = age;
+                let gravity = Vec3::Y * e.gravity;
+                e.positions[n] += (e.velocities[n] + gravity * (age * 0.5)) * age;
+                e.velocities[n] += gravity * age;
+            }
+        }
+        e
     }
 
     pub fn spawn_oneshot_editor_emitter(&mut self, ed: &EmitterBlackboard, origin: Vec3) -> usize {
-        let mut emitter = Emitter::new();
-
-        emitter.texture_path = ed.texture_path.clone();
-
-        emitter.origin = origin;
-        emitter.gravity = ed.gravity;
-        emitter.has_bloom = ed.has_bloom;
-
-        let desired_dir = if ed.direction.length_squared() > 0.0 {
-            ed.direction.normalize()
-        } else {
-            Vec3::Y
-        };
-
-        emitter.pps = ed.pps;
-
-        Self::calculate_particle_data(ed, origin, Some(desired_dir), &mut emitter);
-
-        emitter.editor_blackboard = Some(ed.clone());
-
-        emitter.name = ed.name.clone();
-        emitter.texture_has_alpha = ed.texture_has_alpha;
+        let emitter = Self::create_emitter(ed, origin, Some(ed.direction));
         let current_id = self.next_staged_id;
         let staged_emitter = StagedEmitter {
+            definition: ed.clone(),
             id: current_id,
             emitter,
         };
@@ -170,25 +188,9 @@ impl ParticleSystem {
         origin: Vec3,
         direction: Option<Vec3>,
     ) -> &mut Emitter {
-        let mut emitter = Emitter::new();
-
-        let ed = match self.emitter_data.one_shot_data.get(emitter_name) {
-            Some(ed) => ed,
-            None => panic!("Could not find emitter type of {}", emitter_name),
-        };
-
-        emitter.texture_path = ed.texture_path.clone();
-
-        emitter.origin = origin;
-        emitter.gravity = ed.gravity;
-        emitter.pps = ed.pps;
-        emitter.has_bloom = ed.has_bloom;
-
-        Self::calculate_particle_data(ed, origin, direction, &mut emitter);
-
-        emitter.name = ed.name.clone();
-        emitter.texture_has_alpha = ed.texture_has_alpha;
-        self.emitters.push(emitter);
+        let ed = &self.emitter_data.one_shot_data[emitter_name];
+        self.emitters
+            .push(Self::create_emitter(ed, origin, direction));
         self.emitters.last_mut().unwrap()
     }
 
@@ -216,7 +218,78 @@ impl ParticleSystem {
         }
     }
 
-    pub fn update(&mut self, dt: f32, cmds: &mut CommandBuffer, em: &EntityManager) {
+    pub fn restart_preset(&mut self, preset: &str) {
+        for slot in &mut self.placed {
+            if slot.as_ref().is_some_and(|e| e.name == preset) {
+                *slot = None;
+            }
+        }
+    }
+
+    pub fn restart_placement(&mut self, index: usize) {
+        if let Some(slot) = self.placed.get_mut(index) {
+            *slot = None;
+        }
+    }
+
+    pub fn remove_placement(&mut self, index: usize) {
+        if index < self.placed.len() {
+            self.placed.remove(index);
+        }
+    }
+
+    fn update_placements(&mut self, em: &EntityManager, camera: Vec3, dt: f32) {
+        let placements = &em.serializable_world_data.emitters;
+        self.placed.resize_with(placements.len(), || None);
+        for (slot, placement) in self.placed.iter_mut().zip(placements) {
+            let Some(def) = self.emitter_data.one_shot_data.get(&placement.preset) else {
+                *slot = None;
+                continue;
+            };
+            let anchor = match &placement.attachment {
+                Attachment::World => Some(Vec3::ZERO),
+                Attachment::Camera => Some(camera),
+                Attachment::CameraXZ => Some(camera.with_y(0.0)),
+                Attachment::Player => em
+                    .get_player_id()
+                    .and_then(|id| em.transforms.get(id))
+                    .map(|t| t.position),
+                Attachment::Entity(name) => em
+                    .names
+                    .iter()
+                    .find(|entry| entry.value() == name)
+                    .and_then(|entry| em.transforms.get(entry.key()))
+                    .map(|t| t.position),
+            };
+            if let Some(anchor) = anchor {
+                Self::update_placement(slot, def, anchor + placement.offset, dt);
+            } else {
+                *slot = None;
+            }
+        }
+    }
+
+    fn update_placement(
+        slot: &mut Option<Emitter>,
+        def: &EmitterBlackboard,
+        origin: Vec3,
+        dt: f32,
+    ) {
+        if def.pps == Some(0) {
+            *slot = None;
+            return;
+        }
+        let e = slot.get_or_insert_with(|| Self::create_emitter(def, origin, Some(def.direction)));
+        if e.alive {
+            e.origin = origin;
+            e.pps = def.pps;
+            e.has_bloom = def.has_bloom;
+            Self::update_emitter(e, dt, def, origin, None);
+        }
+    }
+
+    pub fn update(&mut self, dt: f32, cmds: &mut CommandBuffer, em: &EntityManager, camera: Vec3) {
+        self.update_placements(em, camera, dt);
         // ==========================
         // evaluate commands
         // ==========================
@@ -312,13 +385,13 @@ impl ParticleSystem {
                     e.pps = None;
                 }
             }
-            Self::update_emitter(e, dt, ed, previous, previous_base);
+            Self::update_emitter(e, dt, &ed.one_shot_data[&e.name], previous, previous_base);
         }
         self.emitters.retain(|e| e.alive);
 
         for se in self.staged_emitters.iter_mut() {
             let origin = se.emitter.origin;
-            Self::update_emitter(&mut se.emitter, dt, ed, origin, None);
+            Self::update_emitter(&mut se.emitter, dt, &se.definition, origin, None);
         }
         self.staged_emitters.retain(|se| se.emitter.alive);
     }
@@ -326,22 +399,12 @@ impl ParticleSystem {
     fn update_emitter(
         emitter: &mut Emitter,
         dt: f32,
-        emitter_data: &EmitterData,
+        def: &EmitterBlackboard,
         previous: Vec3,
         previous_base: Option<Vec3>,
     ) {
         let gravity = Vec3::new(0.0, emitter.gravity, 0.0);
-
-        let def: EmitterBlackboard = if let Some(bb) = &emitter.editor_blackboard {
-            bb.clone()
-        } else {
-            emitter_data
-                .one_shot_data
-                .get(&emitter.name)
-                .expect("missing emitter preset")
-                .clone()
-        };
-
+        emitter.options = def.options;
         if let Some(pps) = emitter.pps {
             if pps > 0 && dt > 0.0 {
                 emitter.emit_accumulator += dt;
@@ -358,7 +421,7 @@ impl ParticleSystem {
                         }
                         _ => tip,
                     };
-                    Self::spawn_particle(emitter, &def, origin);
+                    Self::spawn_particle(emitter, def, origin);
                 }
             }
         }
@@ -393,6 +456,27 @@ impl ParticleSystem {
                 emitter.times_alive[i] += dt;
                 emitter.velocities[i] += gravity * dt;
                 emitter.positions[i] += emitter.velocities[i] * dt;
+                let options = emitter.options;
+                let p = &mut emitter.positions[i];
+                if options.turbulence != 0.0 {
+                    let phase = emitter.times_alive[i] + emitter.lifetimes[i] * 5.0;
+                    *p += vec3(phase.sin(), 0.4 * (phase * 0.7).cos(), (phase * 0.8).cos())
+                        * options.turbulence
+                        * dt;
+                }
+                if let SpawnShape::Box {
+                    half_extents,
+                    wrap_xz: true,
+                } = options.shape
+                {
+                    for axis in [0, 2] {
+                        let w = half_extents[axis].abs();
+                        let offset = p[axis] - emitter.origin[axis];
+                        if w > 0.0 && offset.abs() > w {
+                            p[axis] = emitter.origin[axis] + (offset + w).rem_euclid(2.0 * w) - w;
+                        }
+                    }
+                }
                 i += 1;
             }
         }
@@ -417,7 +501,8 @@ impl ParticleSystem {
             emitter.name = ed.name.clone();
             emitter.texture_has_alpha = ed.texture_has_alpha;
             emitter.pps = ed.pps;
-            emitter.editor_blackboard = Some(ed.clone());
+            emitter.has_bloom = ed.has_bloom;
+            se.definition = ed.clone();
             emitter.texture_path = ed.texture_path.clone();
         }
     }
@@ -440,11 +525,7 @@ impl ParticleSystem {
     ) {
         let local_up = Vec3::Y;
 
-        let desired_dir = if let Some(d) = direction {
-            d.normalize()
-        } else {
-            Vec3::Y
-        };
+        let desired_dir = direction.and_then(Vec3::try_normalize).unwrap_or(Vec3::Y);
 
         let mut rng = rng();
 
@@ -460,24 +541,38 @@ impl ParticleSystem {
         for _ in 0..num_to_spawn {
             let rot = Quat::from_rotation_arc(local_up, desired_dir);
 
-            let angle = if ed.angle_rand.x >= ed.angle_rand.y {
-                ed.angle_rand.x
-            } else {
-                rng.random_range(ed.angle_rand.x..=ed.angle_rand.y)
+            let offset = match ed.options.shape {
+                SpawnShape::Disc => {
+                    let angle = if ed.angle_rand.x >= ed.angle_rand.y {
+                        ed.angle_rand.x
+                    } else {
+                        rng.random_range(ed.angle_rand.x..=ed.angle_rand.y)
+                    };
+                    let radius = if ed.radius_rand.x >= ed.radius_rand.y {
+                        ed.radius_rand.x
+                    } else {
+                        rng.random_range(ed.radius_rand.x..=ed.radius_rand.y)
+                    };
+                    let local = vec3(radius * angle.cos(), 0.0, radius * angle.sin());
+                    rot * local
+                }
+                // Volumes are world-aligned regardless of the emission direction.
+                SpawnShape::Box { half_extents, .. } => {
+                    half_extents
+                        * vec3(
+                            rng.random_range(-1.0..=1.0),
+                            rng.random_range(-1.0..=1.0),
+                            rng.random_range(-1.0..=1.0),
+                        )
+                }
+                SpawnShape::Sphere { radius } => {
+                    let y: f32 = rng.random_range(-1.0..=1.0);
+                    let a = rng.random_range(0.0..std::f32::consts::TAU);
+                    let r = (1.0 - y * y).sqrt();
+                    vec3(r * a.cos(), y, r * a.sin()) * radius * rng.random::<f32>().cbrt()
+                }
             };
-
-            let radius = if ed.radius_rand.x >= ed.radius_rand.y {
-                ed.radius_rand.x
-            } else {
-                rng.random_range(ed.radius_rand.x..=ed.radius_rand.y)
-            };
-
-            let local_offset = vec3(radius * angle.cos(), 0.0, radius * angle.sin());
-
-            let world_offset = rot * local_offset;
-            let position = origin + world_offset;
-
-            let local_dir = local_offset.normalize_or_zero();
+            let position = origin + offset;
 
             let radial_speed = if ed.radial_speed.x >= ed.radial_speed.y {
                 ed.radial_speed.x
@@ -503,9 +598,8 @@ impl ParticleSystem {
             };
             let jitter_local = jitter_dir * jitter_amount;
 
-            let local_velocity = local_dir * radial_speed + Vec3::Y * up_speed + jitter_local;
-
-            let velocity = rot * local_velocity;
+            let velocity = offset.normalize_or_zero() * radial_speed
+                + rot * (Vec3::Y * up_speed + jitter_local);
 
             let lifetime = if ed.particle_lifetime.x >= ed.particle_lifetime.y {
                 ed.particle_lifetime.x
@@ -574,4 +668,28 @@ impl ParticleSystem {
             emitter.count += 1;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn moving_emission_origin_preserves_prewarmed_particles() {
+    let def = EmitterBlackboard {
+        options: EmitterOptions {
+            prewarm: true,
+            ..Default::default()
+        },
+        pps: Some(4),
+        particle_lifetime: glam::Vec2::ONE,
+        colors: vec![Vec4::ONE],
+        ..Default::default()
+    };
+    let mut slot = None;
+    ParticleSystem::update_placement(&mut slot, &def, Vec3::ZERO, 0.0);
+    let e = slot.as_ref().unwrap();
+    assert_eq!(e.times_alive, [0.0, 0.25, 0.5, 0.75]);
+    let positions = e.positions.clone();
+    ParticleSystem::update_placement(&mut slot, &def, Vec3::ONE, 0.0);
+    let e = slot.unwrap();
+    assert_eq!(e.origin, Vec3::ONE);
+    assert_eq!(e.positions, positions);
 }

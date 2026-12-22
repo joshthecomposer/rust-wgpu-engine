@@ -5,7 +5,8 @@ use imgui::{Drag, Ui};
 
 use crate::{
     config::{
-        emitter_data::{EmitterBlackboard, UiEmitterBlackboard},
+        emitter_data::{EmitterBlackboard, EmitterOptions, SpawnShape, UiEmitterBlackboard},
+        world_data::{Attachment, EmitterPlacement, WorldData},
         Config,
     },
     entity_manager::EntityManager,
@@ -32,11 +33,96 @@ pub struct ParticleEditor {
     payloads: Vec<EmitterBlackboard>,
 }
 
+fn emitter_options(ui: &Ui, options: &mut EmitterOptions) {
+    let mut shape = match options.shape {
+        SpawnShape::Disc => 0,
+        SpawnShape::Sphere { .. } => 1,
+        SpawnShape::Box { .. } => 2,
+    };
+    if ui.combo_simple_string("Spawn shape", &mut shape, &["Disc", "Sphere", "Box"]) {
+        options.shape = match shape {
+            1 => SpawnShape::Sphere { radius: 1.0 },
+            2 => SpawnShape::Box {
+                half_extents: glam::Vec3::ONE,
+                wrap_xz: false,
+            },
+            _ => SpawnShape::Disc,
+        };
+    }
+    match &mut options.shape {
+        SpawnShape::Box {
+            half_extents,
+            wrap_xz,
+        } => {
+            Drag::new("Half extents")
+                .speed(0.05)
+                .range(0.0, 500.0)
+                .build_array(ui, half_extents.as_mut());
+            ui.checkbox("Wrap horizontally", wrap_xz);
+        }
+        SpawnShape::Sphere { radius } => {
+            Drag::new("Sphere radius")
+                .speed(0.05)
+                .range(0.0, 500.0)
+                .build(ui, radius);
+        }
+        SpawnShape::Disc => {}
+    }
+    if !matches!(options.shape, SpawnShape::Disc) {
+        ui.slider(
+            "Edge fade fraction",
+            0.0,
+            1.0,
+            &mut options.edge_fade_fraction,
+        );
+    }
+    ui.checkbox("Prewarm continuous emission", &mut options.prewarm);
+    ui.slider("Turbulence", 0.0, 2.0, &mut options.turbulence);
+    ui.slider("Fade in (seconds)", 0.0, 10.0, &mut options.fade_in_seconds);
+    ui.slider(
+        "Near fade distance",
+        0.0,
+        10.0,
+        &mut options.near_fade_distance,
+    );
+}
+
+fn placement_controls(ui: &Ui, placement: &mut EmitterPlacement) -> bool {
+    let mut attachment = match placement.attachment {
+        Attachment::World => 0,
+        Attachment::Camera => 1,
+        Attachment::CameraXZ => 2,
+        Attachment::Player => 3,
+        Attachment::Entity(_) => 4,
+    };
+    let mut changed = ui.combo_simple_string(
+        "Attachment",
+        &mut attachment,
+        &["World", "Camera", "Camera XZ", "Player", "Named entity"],
+    );
+    if changed {
+        placement.attachment = match attachment {
+            1 => Attachment::Camera,
+            2 => Attachment::CameraXZ,
+            3 => Attachment::Player,
+            4 => Attachment::Entity(String::new()),
+            _ => Attachment::World,
+        };
+    }
+    if let Attachment::Entity(name) = &mut placement.attachment {
+        changed |= ui.input_text("Entity name", name).build();
+    }
+    Drag::new("Position / offset")
+        .speed(0.05)
+        .build_array(ui, placement.offset.as_mut());
+    changed
+}
+
 impl ParticleEditor {
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        _em: &mut EntityManager,
+        em: &mut EntityManager,
         _ps: &mut PhysicsState,
         _lm: &mut Lights,
         _sm: &mut SoundManager,
@@ -64,6 +150,79 @@ impl ParticleEditor {
                     Cow::Borrowed(&s)
                 });
 
+                ui.separator();
+                if let Some(selected) = emitter_types.get(self.em_idx) {
+                    if ui.collapsing_header("Preset settings", imgui::TreeNodeFlags::empty()) {
+                        let preset = particles
+                            .emitter_data
+                            .one_shot_data
+                            .get_mut(selected)
+                            .unwrap();
+                        emitter_options(ui, &mut preset.options);
+                        if let Some(rate) = &mut preset.pps {
+                            let mut value = *rate as i32;
+                            if ui.slider("Particles per second", 0, 1000, &mut value) {
+                                *rate = value as usize;
+                            }
+                        }
+                        Drag::new("Opacity range")
+                            .speed(0.005)
+                            .range(0.0, 1.0)
+                            .build_array(ui, preset.base_alpha.as_mut());
+                        ui.slider(
+                            "End opacity multiplier",
+                            0.0,
+                            2.0,
+                            &mut preset.alpha_multiplier,
+                        );
+                        ui.slider("Opacity curve", 0.01, 8.0, &mut preset.alpha_power);
+                        Drag::new("Scale range")
+                            .speed(0.001)
+                            .range(0.0, 10.0)
+                            .build_array(ui, preset.base_scale.as_mut());
+                        ui.checkbox("Bloom", &mut preset.has_bloom);
+                        if ui.button("Restart placed instances") {
+                            particles.restart_preset(selected);
+                        }
+                        if ui.button("Save presets") {
+                            particles
+                                .emitter_data
+                                .save_to_file("config/emitter_data.json");
+                        }
+                    }
+                    if ui.collapsing_header("World emitters", imgui::TreeNodeFlags::empty()) {
+                        let placements = &mut em.serializable_world_data.emitters;
+                        if ui.button("Place selected preset") {
+                            placements.push(EmitterPlacement {
+                                preset: selected.clone(),
+                                ..Default::default()
+                            });
+                        }
+                        let mut remove = None;
+                        for (i, placement) in placements.iter_mut().enumerate() {
+                            let _id = ui.push_id(format!("placement-{i}"));
+                            ui.separator();
+                            ui.text(&placement.preset);
+                            if placement_controls(ui, placement) || ui.button("Restart") {
+                                particles.restart_placement(i);
+                            }
+                            if ui.button("Remove placement") {
+                                remove = Some(i);
+                            }
+                        }
+                        if let Some(i) = remove {
+                            placements.remove(i);
+                            particles.remove_placement(i);
+                        }
+                        if ui.button("Save world emitters") {
+                            // Preserve entity edits already saved by the entity editor.
+                            let path = "config/world_data.json";
+                            let mut world = WorldData::load_from_file(path);
+                            world.emitters.clone_from(placements);
+                            world.save_to_file(path);
+                        }
+                    }
+                }
                 ui.separator();
                 ui.text("Create a new Emitter ");
                 ui.separator();
@@ -94,6 +253,7 @@ impl ParticleEditor {
 
                     ui.input_text("Emitter Name", &mut new_emitter.name).build();
 
+                    emitter_options(ui, &mut new_emitter.options);
                     if Drag::new("Angle Range")
                         .speed(0.1)
                         .build_array(ui, &mut new_emitter.angle_rand)
@@ -264,6 +424,7 @@ impl ParticleEditor {
                     };
 
                     let payload = EmitterBlackboard {
+                        options: new_emitter.options,
                         name: new_emitter.name.clone(),
                         angle_rand: new_emitter.angle_rand.into(),
                         radius_rand: Vec2::from_array(new_emitter.radius_rand),

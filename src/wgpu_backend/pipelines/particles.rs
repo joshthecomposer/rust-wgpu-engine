@@ -7,11 +7,9 @@ use wgpu::util::DeviceExt;
 use crate::{
     assets,
     camera::Camera,
+    config::emitter_data::SpawnShape,
     particles::{Emitter, ParticleSystem},
-    wgpu_backend::{
-        pipelines::shared::SharedLayouts,
-        texture::Texture,
-    },
+    wgpu_backend::{pipelines::shared::SharedLayouts, texture::Texture},
 };
 
 const MAX_PARTICLE_INSTANCES: u64 = 200_000;
@@ -223,7 +221,27 @@ fn build_emitter_instances(emitter: &Emitter, camera: &Camera) -> Vec<ParticleIn
         let alpha_t = t_norm.powf(emitter.alpha_powers[i]);
         let start_alpha = emitter.base_alphas[i];
         let end_alpha = emitter.end_alphas[i];
-        let a = (start_alpha + (end_alpha - start_alpha) * alpha_t).clamp(0.0, 1.0);
+        let mut a = (start_alpha + (end_alpha - start_alpha) * alpha_t).clamp(0.0, 1.0);
+        let options = emitter.options;
+        if options.fade_in_seconds > 0.0 {
+            a *= (t / options.fade_in_seconds).min(1.0);
+        }
+        if options.near_fade_distance > 0.0 {
+            let distance = emitter.positions[i].distance(camera.position);
+            a *= (1.5 * distance / options.near_fade_distance - 0.5).clamp(0.0, 1.0);
+        }
+        if options.edge_fade_fraction > 0.0 {
+            let offset = (emitter.positions[i] - emitter.origin).abs();
+            let edge = match options.shape {
+                SpawnShape::Box { half_extents, .. } => {
+                    let extent = half_extents.abs().max(Vec3::splat(0.001));
+                    (offset.x / extent.x).max(offset.z / extent.z)
+                }
+                SpawnShape::Sphere { radius } => offset.length() / radius.abs().max(0.001),
+                SpawnShape::Disc => 0.0,
+            };
+            a *= ((1.0 - edge) / options.edge_fade_fraction).clamp(0.0, 1.0);
+        }
 
         let scale_t = t_norm.powf(emitter.scale_powers[i]);
         let start_factor = emitter.base_scales[i];

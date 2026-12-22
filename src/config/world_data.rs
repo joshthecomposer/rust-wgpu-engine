@@ -3,17 +3,30 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 
-#[derive(Deserialize, Debug, Serialize, Clone)]
+#[derive(Deserialize, Debug, Serialize, Clone, Default)]
 pub struct WorldData {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emitters: Vec<EmitterPlacement>,
     pub entities: Vec<EntityInstance>,
 }
 
-impl Default for WorldData {
-    fn default() -> Self {
-        Self {
-            entities: Vec::new(),
-        }
-    }
+#[derive(Deserialize, Debug, Serialize, Clone, Default)]
+pub struct EmitterPlacement {
+    pub preset: String,
+    #[serde(default)]
+    pub attachment: Attachment,
+    #[serde(default)]
+    pub offset: Vec3,
+}
+
+#[derive(Deserialize, Debug, Serialize, Clone, Default)]
+pub enum Attachment {
+    #[default]
+    World,
+    Camera,
+    CameraXZ,
+    Player,
+    Entity(String),
 }
 
 impl Config for WorldData {}

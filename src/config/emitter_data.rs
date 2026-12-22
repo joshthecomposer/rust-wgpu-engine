@@ -18,9 +18,42 @@ impl Default for EmitterData {
 
 impl Config for EmitterData {}
 
+#[derive(Deserialize, Debug, Serialize, Clone, Copy, Default, PartialEq)]
+pub enum SpawnShape {
+    #[default]
+    Disc,
+    Sphere {
+        radius: f32,
+    },
+    Box {
+        half_extents: Vec3,
+        #[serde(default)]
+        wrap_xz: bool,
+    },
+}
+
+#[derive(Deserialize, Debug, Serialize, Clone, Copy, Default, PartialEq)]
+#[serde(default)]
+pub struct EmitterOptions {
+    pub shape: SpawnShape,
+    pub prewarm: bool,
+    pub turbulence: f32,
+    pub fade_in_seconds: f32,
+    pub near_fade_distance: f32,
+    pub edge_fade_fraction: f32,
+}
+
+impl EmitterOptions {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Deserialize, Debug, Serialize, Default, Clone)]
 #[serde(default)]
 pub struct EmitterBlackboard {
+    #[serde(skip_serializing_if = "EmitterOptions::is_default")]
+    pub options: EmitterOptions,
     pub name: String,
     pub angle_rand: Vec2,
     pub radius_rand: Vec2,
@@ -115,6 +148,8 @@ pub struct EmitterBlackboard {
 
 #[derive(Deserialize, Debug, Serialize)]
 pub struct UiEmitterBlackboard {
+    #[serde(default)]
+    pub options: EmitterOptions,
     pub id: Option<usize>,
     pub name: String,
     pub angle_rand: [f32; 2],
@@ -154,6 +189,7 @@ impl Default for UiEmitterBlackboard {
     fn default() -> Self {
         Self {
             id: None,
+            options: EmitterOptions::default(),
             name: String::new(),
             angle_rand: [0.0, std::f32::consts::TAU],
             radius_rand: [0.0, 0.0],
