@@ -239,6 +239,9 @@ impl EntityManager {
                         // not supported, yet
                         self.create_meshless_entity(instance);
                     }
+                    _ if instance.faction.as_deref() == Some("Item") => {
+                        self.create_weapon(instance, ps, assets);
+                    }
                     _ => {
                         let parent_id = self.create_mesh_entity(instance, ps, assets);
                         self.populate_inventory(parent_id, &instance, ps, assets);
@@ -1492,53 +1495,54 @@ impl EntityManager {
             None => return false,
         };
 
-        let orphaned_weapons = self.get_all_orphaned_weapon_ids();
+        let nearest = self
+            .get_all_orphaned_weapon_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let distance = self.transforms.get(id)?.position.distance(player_pos);
+                (distance <= pickup_range).then_some((id, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((weapon_id, _)) = nearest else {
+            return false;
+        };
 
-        for weapon_id in orphaned_weapons {
-            if let Some(weapon_trans) = self.transforms.get(weapon_id) {
-                let distance = (weapon_trans.position - player_pos).length();
+        self.selected.retain(|id| *id != weapon_id);
+        self.drop_active_items(player_id);
+        self.owners.insert(weapon_id, player_id);
 
-                if distance <= pickup_range {
-                    self.drop_active_items(player_id);
-                    self.owners.insert(weapon_id, player_id);
+        // remove cleanup timer so it doesn't despawn
+        self.cleanup_timer.remove(weapon_id);
 
-                    // remove cleanup timer so it doesn't despawn
-                    self.cleanup_timer.remove(weapon_id);
+        // equip the new weapon
+        self.active_items.insert(
+            player_id,
+            ActiveItem {
+                right_hand: Some(weapon_id),
+                left_hand: None,
+            },
+        );
+        self.is_equipped.insert(weapon_id, true);
 
-                    // equip the new weapon
-                    self.active_items.insert(
-                        player_id,
-                        ActiveItem {
-                            right_hand: Some(weapon_id),
-                            left_hand: None,
-                        },
-                    );
-                    self.is_equipped.insert(weapon_id, true);
-
-                    // change the weapon's physics body from dynamic to kinematic
-                    // TODO: handle this better
-                    if let Some(ph) = self.physics_handles.get(weapon_id) {
-                        if let Some(rb) = ps.rigid_body_set.get_mut(ph.rigid_body) {
-                            rb.set_body_type(
-                                rapier3d::prelude::RigidBodyType::KinematicPositionBased,
-                                false,
-                            );
-                            rb.set_gravity_scale(0.0, false);
-                            rb.enable_ccd(false);
-                            rb.wake_up(true);
-                        }
-                        if let Some(col) = ps.collider_set.get_mut(ph.collider) {
-                            col.set_sensor(true);
-                            col.set_enabled(true);
-                        }
-                    }
-
-                    return true;
-                }
+        // change the weapon's physics body from dynamic to kinematic
+        // TODO: handle this better
+        if let Some(ph) = self.physics_handles.get(weapon_id) {
+            if let Some(rb) = ps.rigid_body_set.get_mut(ph.rigid_body) {
+                rb.set_body_type(
+                    rapier3d::prelude::RigidBodyType::KinematicPositionBased,
+                    false,
+                );
+                rb.set_gravity_scale(0.0, false);
+                rb.enable_ccd(false);
+                rb.wake_up(true);
+            }
+            if let Some(col) = ps.collider_set.get_mut(ph.collider) {
+                col.set_sensor(true);
+                col.set_enabled(true);
             }
         }
 
-        false
+        true
     }
 
     pub fn get_all_unequipped_owned_ids(&self) -> Vec<usize> {
@@ -1643,43 +1647,38 @@ impl EntityManager {
     }
 
     pub fn resolve_weapons(&self, id: usize) -> Option<Vec<EntityInstance>> {
-        if let Some(inv) = self.inventories.get(id) {
-            let mut idlist = inv.clone();
-            let mut wlist = vec![];
-
-            if let Some(aa) = self.active_items.get(id) {
-                if let Some(lh) = aa.left_hand {
-                    idlist.push(lh);
-                }
-
-                if let Some(rh) = aa.right_hand {
-                    idlist.push(rh);
-                }
-            }
-
-            for w in idlist.iter() {
-                wlist.push(EntityInstance {
-                    entity_type: self.entity_types.get(*w).unwrap().clone(),
-                    faction: Some(self.factions.get(*w).unwrap().clone()),
-                    position: Vec3::splat(0.0),
-                    rotation: Quat::IDENTITY,
-                    weapons: None,
-                    base_speed: None,
-                    jump_height: None,
-                    health: None,
-                    max_health: None,
-                    mana: None,
-                    max_mana: None,
-                    level: None,
-                    name: None,
-                    cleanup_timer: None,
-                    pickup_range: None,
-                });
-            }
-
-            return Some(wlist);
+        // populate_inventory equips the first weapon. A first pickup can
+        // give an unarmed player an active item without an inventory entry.
+        let mut idlist = Vec::new();
+        if let Some(active) = self.active_items.get(id) {
+            idlist.extend(active.right_hand);
+            idlist.extend(active.left_hand);
         }
-        None
+        if let Some(inv) = self.inventories.get(id) {
+            idlist.extend_from_slice(inv);
+        }
+        let mut wlist = Vec::new();
+        for w in idlist.iter() {
+            wlist.push(EntityInstance {
+                entity_type: self.entity_types.get(*w).unwrap().clone(),
+                faction: Some(self.factions.get(*w).unwrap().clone()),
+                position: Vec3::splat(0.0),
+                rotation: Quat::IDENTITY,
+                weapons: None,
+                base_speed: None,
+                jump_height: None,
+                health: None,
+                max_health: None,
+                mana: None,
+                max_mana: None,
+                level: None,
+                name: None,
+                cleanup_timer: None,
+                pickup_range: None,
+            });
+        }
+
+        (!wlist.is_empty()).then_some(wlist)
     }
 
     pub fn remove_entity_type_definition(&mut self, entity_type: &str) {

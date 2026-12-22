@@ -229,6 +229,8 @@ impl ImguiManager {
                     delta,
                     message_queue,
                 );
+                // Both placement tools have consumed the latest terrain hit, even if collapsed.
+                input.ray_just_hit = false;
                 self.ability_editor.draw(ui, em, &[width, height]);
                 self.weapon_pool_editor.draw(ui, em, &[width, height]);
             }

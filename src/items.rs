@@ -33,6 +33,10 @@ fn orphaned_items_pass(em: &mut EntityManager, ps: &mut PhysicsState) {
     let orphaned = em.get_all_orphaned_weapon_ids();
 
     for id in orphaned.iter() {
+        // The editor drives selected bodies kinematically until deselection.
+        if em.selected.contains(id) {
+            continue;
+        }
         if let Some(ph) = em.physics_handles.get(*id) {
             let wrb = ps.rigid_body_set.get_mut(ph.rigid_body).unwrap();
             let col = ps.collider_set.get_mut(ph.collider).unwrap();
@@ -44,7 +48,7 @@ fn orphaned_items_pass(em: &mut EntityManager, ps: &mut PhysicsState) {
                 }
                 wrb.set_body_type(RigidBodyType::Dynamic, true);
                 wrb.set_gravity_scale(1.0, true);
-                wrb.enable_ccd(false);
+                wrb.enable_ccd(true);
                 wrb.wake_up(true);
 
                 col.set_sensor(false);

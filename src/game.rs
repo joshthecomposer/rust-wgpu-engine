@@ -41,6 +41,7 @@ const UI_ENABLED: bool = true;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GamePhase {
     Title,
+    WeaponRoom,
     Playing,
 }
 
@@ -296,7 +297,7 @@ impl Game {
             self.input.update_ui();
             if play {
                 self.input = InputState::new();
-                self.phase = GamePhase::Playing;
+                self.enter_world();
             }
             return;
         }
@@ -364,7 +365,7 @@ impl Game {
                     &self.assets,
                     &mut self.physics,
                     self.time.fixed_dt,
-                    self.config.spawn_system_enabled,
+                    self.phase == GamePhase::Playing && self.config.spawn_system_enabled,
                 );
 
                 items::update(&mut self.world.ecs, &mut self.physics);
@@ -466,12 +467,12 @@ impl Game {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.phase == GamePhase::Playing && !self.paused
+        self.phase != GamePhase::Title && !self.paused
     }
 
     pub fn handle_window_event(&mut self, event: &WindowEvent) {
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
-        if UI_ENABLED && self.phase == GamePhase::Playing {
+        if UI_ENABLED && self.phase != GamePhase::Title {
             if let Some(imgui_manager) = &mut self.imgui_manager {
                 imgui_manager.handle_imgui_event(event);
             }
@@ -604,8 +605,13 @@ impl Game {
                             };
                         }
 
-                        if keycode == KeyCode::KeyG && *state == ElementState::Pressed && !*repeat {
-                            self.world.ecs.try_pickup_weapon(&mut self.physics);
+                        if keycode == KeyCode::KeyG
+                            && *state == ElementState::Pressed
+                            && !*repeat
+                            && self.is_playing()
+                            && self.world.ecs.try_pickup_weapon(&mut self.physics)
+                        {
+                            self.phase = GamePhase::Playing;
                         }
                     }
 
@@ -621,6 +627,15 @@ impl Game {
 
             _ => {}
         }
+    }
+
+    fn enter_world(&mut self) {
+        // Editor saves can also contain an already-equipped player.
+        self.phase = if self.world.ecs.player_main_hand_weapon().is_some() {
+            GamePhase::Playing
+        } else {
+            GamePhase::WeaponRoom
+        };
     }
 
     fn reset_world(&mut self) {
@@ -717,6 +732,7 @@ impl Game {
                         layout: &self.renderer.shared_layouts.texture,
                     });
                     self.reset_world();
+                    self.enter_world();
                     toast!(
                         Success,
                         "World Reloaded",

@@ -53,6 +53,8 @@ impl EntityEditor {
 
                 let mut factions: Vec<String> = em.faction_register.iter().cloned().collect();
 
+                factions.sort_unstable();
+
                 let hb_types: Vec<&str> = vec![
                     "Cylinder",
                     "Pill",
@@ -198,16 +200,26 @@ impl EntityEditor {
                     Cow::Borrowed(&s)
                 });
 
-                ui.combo("Weapon", &mut self.weapon_type_index, &entity_types, |s| {
-                    Cow::Borrowed(&s)
-                });
-
-                if ui.checkbox("Include Weapon", &mut self.include_weapon) {
-                    println!("Clicked Create Mode");
-                }
-
                 let selected_type = &entity_types[self.entity_type_index];
                 let selected_faction = &factions[self.faction_index];
+                let weapon_types: Vec<_> = entity_types
+                    .iter()
+                    .filter(|name| {
+                        em.weapon_anim_map.weapon_types.contains_key(*name)
+                            && em.weapon_pools_config.weapon_types.contains_key(*name)
+                    })
+                    .collect();
+                let is_weapon = weapon_types.contains(&selected_type);
+                if is_weapon {
+                    ui.text("Places a pickup (Item) above the selected ground point.");
+                } else if selected_faction == "Item" {
+                    ui.text("Select a weapon in Entity Types to place a pickup.");
+                } else {
+                    ui.combo("Weapon", &mut self.weapon_type_index, &weapon_types, |s| {
+                        Cow::Borrowed(s.as_str())
+                    });
+                    ui.checkbox("Include Weapon", &mut self.include_weapon);
+                }
 
                 ui.input_float("Base Speed", &mut self.base_speed).build();
 
@@ -219,6 +231,21 @@ impl EntityEditor {
 
                 if self.create_mode {
                     for _ in 0..self.new_entity_count {
+                        if is_weapon {
+                            let mut instance = EntityInstance::new(
+                                selected_type.clone(),
+                                input.ray_pos + Vec3::Y * 0.6,
+                                Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+                            );
+                            instance.faction = Some("Item".into());
+                            em.create_weapon(&instance, ps, assets);
+                            self.create_mode = false;
+                            continue;
+                        }
+                        if selected_faction == "Item" {
+                            self.create_mode = false;
+                            break;
+                        }
                         if selected_faction == "None" {
                             let instance = EntityInstance {
                                 entity_type: selected_type.to_string(),
@@ -245,7 +272,7 @@ impl EntityEditor {
 
                         let weapons = if self.include_weapon {
                             Some(vec![EntityInstance {
-                                entity_type: entity_types[self.weapon_type_index].clone(),
+                                entity_type: weapon_types[self.weapon_type_index].clone(),
                                 faction: Some("Item".to_string()),
                                 position: Vec3::splat(0.0),
                                 rotation: Quat::IDENTITY,
@@ -265,29 +292,6 @@ impl EntityEditor {
                             None
                         };
 
-                        if selected_faction == "Item" {
-                            let instance = EntityInstance {
-                                entity_type: selected_type.to_string(),
-                                faction: Some("Item".to_string()),
-                                position: input.ray_pos,
-                                rotation: Quat::IDENTITY,
-                                weapons: None,
-                                base_speed: None,
-                                jump_height: None,
-                                health: None,
-                                max_health: None,
-                                mana: None,
-                                max_mana: None,
-                                level: None,
-                                name: None,
-                                cleanup_timer: None,
-                                pickup_range: None,
-                            };
-                            em.create_weapon(&instance, ps, assets);
-                            self.create_mode = false;
-
-                            continue;
-                        }
                         let instance = EntityInstance {
                             entity_type: selected_type.to_string(),
                             faction: Some(selected_faction.to_string()),
