@@ -257,7 +257,7 @@ impl EntityManager {
                 let wb = v.item_bones.as_ref().map(|b| b.rh.as_str());
                 let (root, animator, _, _) = data_loader::import_bone_data(bone_path, false, wb);
                 v.ragdoll =
-                    Some(crate::ragdoll::Definition::build(&root, v.scale_correction).into());
+                    Some(crate::ragdoll::Definition::build(&root, v.scale_correction, &animator.rig).into());
                 let skin_anim = animator
                     .animations
                     .values()

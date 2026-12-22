@@ -334,10 +334,10 @@ impl Animation {
         dt: f32,
         current_key: AnimationType,
         root_motion_state: &mut RootMotionState,
-    ) {
+    ) -> bool {
         if let Some(hold_frame) = self.hold_frame {
             if self.current_segment.get() == hold_frame && self.do_hold {
-                return;
+                return false;
             }
         }
 
@@ -349,7 +349,7 @@ impl Animation {
             self.lod_counter = self.lod_counter.wrapping_add(1);
 
             if (self.lod_counter % (skip + 1)) != 0 {
-                return;
+                return false;
             }
         }
 
@@ -367,6 +367,7 @@ impl Animation {
             loops_crossed,
             root_motion_state,
         );
+        true
     }
 
     pub fn update_blended(

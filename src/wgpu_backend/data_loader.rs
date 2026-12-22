@@ -121,6 +121,7 @@ pub fn import_bone_data(
     }
 
     let mut animator = Animator::new();
+    animator.rig = crate::animation::humanoid::HumanoidRig::resolve(&bone).into();
     let mut ticks_per_second = 0.0;
 
     // THis assumes we always have ANIMATION_DATA after bone data.

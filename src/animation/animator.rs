@@ -12,6 +12,8 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct Animator {
+    pub rig: std::sync::Arc<super::humanoid::HumanoidRig>,
+    pub(super) foot_ik: super::foot_ik::State,
     pub upper_body_layer: super::upper_body_layer::UpperBodyLayer,
     pub current_animation: AnimationType,
     pub next_animation: AnimationType,
@@ -24,6 +26,8 @@ pub struct Animator {
 impl Animator {
     pub fn new() -> Self {
         Self {
+            rig: Default::default(),
+            foot_ik: Default::default(),
             upper_body_layer: Default::default(),
             current_animation: AnimationType::Idle,
             next_animation: AnimationType::Idle,
@@ -100,6 +104,7 @@ impl Animator {
     }
 
     pub fn update(&mut self, skellington: &mut Bone, dt: f32) {
+        self.foot_ik.fresh_idle = false;
         self.root_motion_state.begin_frame();
         if self.update_upper_body_layer(skellington, dt) {
             return;
@@ -138,7 +143,9 @@ impl Animator {
                 );
             }
         } else if let Some(current) = self.animations.get_mut(&curr_key) {
-            current.update_single(skellington, dt, curr_key, &mut self.root_motion_state);
+            self.foot_ik.fresh_idle =
+                current.update_single(skellington, dt, curr_key, &mut self.root_motion_state)
+                    && curr_key == AnimationType::Idle;
         }
     }
 

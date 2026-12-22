@@ -41,12 +41,8 @@ pub fn player_state_orchestrator(
     let weap_id = em.active_items.get(player_id).and_then(|w| w.right_hand);
     let layered_clip = weap_id
         .and_then(|id| em.weapon_helper.get(id))
-        .filter(|_| {
-            em.entity_types
-                .get(player_id)
-                .is_some_and(|s| s == "Peasant1")
-        })
-        .and_then(|weapon| weapon.layered_basic());
+        .and_then(|weapon| weapon.layered_basic())
+        .filter(|clip| !animator.rig.spine.is_empty() && animator.animations.contains_key(clip));
     if layered_clip.is_none() {
         animator.cancel_upper_body_layer();
     } else if input.just_pressed(KeyCode::F8) {
@@ -86,7 +82,7 @@ pub fn player_state_orchestrator(
 
     let first_command = cmds.anim.len();
     let intent = LocoIntent::build_loco_intent(input);
-    let air_enabled = layered_clip.is_some_and(|clip| animator.animations.contains_key(&clip))
+    let air_enabled = layered_clip.is_some()
         && !animator.upper_body_layer.disabled
         && weap_id
             .and_then(|id| em.weapon_helper.get(id))

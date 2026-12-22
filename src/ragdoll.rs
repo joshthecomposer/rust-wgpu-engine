@@ -1,5 +1,8 @@
 use crate::{
-    animation::skellington::Bone,
+    animation::{
+        humanoid::{HumanoidRig, Role},
+        skellington::Bone,
+    },
     command_buffer::{CommandBuffer, PartCmd, PartKind, SoundCmd, SoundKind},
     entity_manager::{glam_to_nalgebra_quat, EntityManager},
     enums_types::{LifeState, SoundType},
@@ -39,51 +42,50 @@ struct JointProfile {
 }
 
 impl JointProfile {
-    fn for_bone(name: &str, side: f32) -> Self {
+    fn for_bone(role: Role, side: f32) -> Self {
         // Each row is [minimum, relaxed, maximum] in degrees. The humanoid
         // bind pose faces +Z with arms extended along +/-X.
-        let (x, y, z, stiffness, torque) =
-            if name.contains("calf") || name.ends_with("leg") && !name.ends_with("upleg") {
-                ([-6., 32., 135.], [-9., 0., 9.], [-6., 0., 6.], 21., 12.)
-            } else if name.contains("lowerarm") || name.contains("forearm") {
-                (
-                    [-25., 0., 25.],
-                    [5. * side, -48. * side, -140. * side],
-                    [-16., 0., 16.],
-                    18.,
-                    5.,
-                )
-            } else if name.contains("thigh") || name.ends_with("upleg") {
-                (
-                    [-110., -24., 35.],
-                    [-32., 0., 32.],
-                    [-18. * side, 5. * side, 52. * side],
-                    22.,
-                    20.,
-                )
-            } else if name.contains("clavicle") || name.ends_with("shoulder") {
-                (
-                    [-10., 0., 10.],
-                    [-18. * side, -5. * side, 12. * side],
-                    [-12. * side, 0., 18. * side],
-                    55.,
-                    9.,
-                )
-            } else if name.contains("arm") {
-                (
-                    [-82., 0., 82.],
-                    [-95. * side, -16. * side, 55. * side],
-                    [-100. * side, -65. * side, 78. * side],
-                    14.,
-                    9.,
-                )
-            } else if name.contains("spine") {
-                ([-12., 4., 19.], [-16., 0., 16.], [-11., 0., 11.], 75., 32.)
-            } else if name.contains("neck") || name.ends_with("head") {
-                ([-28., 8., 36.], [-42., 0., 42.], [-24., 0., 24.], 36., 8.)
-            } else {
-                ([-45., 0., 45.], [-35., 0., 35.], [-40., 0., 40.], 25., 10.)
-            };
+        let (x, y, z, stiffness, torque) = if role == Role::Calf {
+            ([-6., 32., 135.], [-9., 0., 9.], [-6., 0., 6.], 21., 12.)
+        } else if role == Role::Forearm {
+            (
+                [-25., 0., 25.],
+                [5. * side, -48. * side, -140. * side],
+                [-16., 0., 16.],
+                18.,
+                5.,
+            )
+        } else if role == Role::Thigh {
+            (
+                [-110., -24., 35.],
+                [-32., 0., 32.],
+                [-18. * side, 5. * side, 52. * side],
+                22.,
+                20.,
+            )
+        } else if role == Role::Shoulder {
+            (
+                [-10., 0., 10.],
+                [-18. * side, -5. * side, 12. * side],
+                [-12. * side, 0., 18. * side],
+                55.,
+                9.,
+            )
+        } else if role == Role::UpperArm {
+            (
+                [-82., 0., 82.],
+                [-95. * side, -16. * side, 55. * side],
+                [-100. * side, -65. * side, 78. * side],
+                14.,
+                9.,
+            )
+        } else if role == Role::Spine {
+            ([-12., 4., 19.], [-16., 0., 16.], [-11., 0., 11.], 75., 32.)
+        } else if matches!(role, Role::Neck | Role::Head) {
+            ([-28., 8., 36.], [-42., 0., 42.], [-24., 0., 24.], 36., 8.)
+        } else {
+            ([-45., 0., 45.], [-35., 0., 35.], [-40., 0., 40.], 25., 10.)
+        };
         let radians = |i: usize| Vec3::new(x[i], y[i], z[i]) * std::f32::consts::PI / 180.;
         Self {
             min: radians(0).min(radians(2)),
@@ -158,28 +160,23 @@ pub fn apply_joint_resistance(em: &EntityManager, ps: &mut PhysicsState) {
 }
 
 impl Definition {
-    pub fn build(root: &Bone, scale: Vec3) -> Self {
+    pub fn build(root: &Bone, scale: Vec3, rig: &HumanoidRig) -> Self {
         let mut def = Self::default();
-        def.visit(root, scale, None);
+        def.visit(root, scale, None, rig);
         def
     }
 
-    fn visit(&mut self, bone: &Bone, scale: Vec3, parent: Option<usize>) {
-        let name = bone.name.to_ascii_lowercase();
-        let helper = [
-            "hand", "foot", "toe", "weapon", "rope", "twist", "finger", "thumb", "socket",
-        ]
-        .iter()
-        .any(|s| name.contains(s));
-        // Peasant1 has a terminal neck and no separate head bone.
-        let head = name.ends_with("head") || (name.contains("neck") && bone.children.is_empty());
-        let torso = parent.is_none() || name.contains("spine");
+    fn visit(&mut self, bone: &Bone, scale: Vec3, parent: Option<usize>, rig: &HumanoidRig) {
+        let role = rig.role(bone);
+        let helper = matches!(role, Role::Helper | Role::Hand | Role::Foot);
+        let head = role == Role::Head || (role == Role::Neck && bone.children.is_empty());
+        let torso = parent.is_none() || matches!(role, Role::Pelvis | Role::Spine);
         // Offset is inverse bind. Keep shapes in model axes relative to the joint.
         let origin = bone.offset.inverse().w_axis.truncate();
         let end = bone
             .children
             .iter()
-            .find(|c| c.name.to_ascii_lowercase().contains("spine"))
+            .find(|c| rig.role(c) == Role::Spine)
             .or_else(|| bone.children.first())
             .map_or(Vec3::ZERO, |c| {
                 (c.offset.inverse().w_axis.truncate() - origin) * scale
@@ -189,7 +186,7 @@ impl Definition {
         {
             let index = self.parts.len();
             let shape = if head || length < 0.06 || !length.is_finite() {
-                if head && name.contains("neck") {
+                if head && role == Role::Neck {
                     SharedShape::capsule([0., 0.04, 0.].into(), [0., 0.16, 0.].into(), 0.105)
                 } else {
                     SharedShape::ball(0.13)
@@ -207,7 +204,7 @@ impl Definition {
                 )
             };
             let parent = parent.map(|p| {
-                let profile = JointProfile::for_bone(&name, origin.x.signum());
+                let profile = JointProfile::for_bone(role, origin.x.signum());
                 let mut joint = SphericalJointBuilder::new().build();
                 for (i, axis) in AXES.into_iter().enumerate() {
                     joint.set_limits(axis, [profile.min[i], profile.max[i]]);
@@ -222,9 +219,9 @@ impl Definition {
                     7.0
                 } else if head {
                     4.0
-                } else if name.contains("thigh") {
+                } else if role == Role::Thigh {
                     6.0
-                } else if name.contains("arm") {
+                } else if matches!(role, Role::UpperArm | Role::Forearm) {
                     1.6
                 } else {
                     3.0
@@ -240,7 +237,7 @@ impl Definition {
         }
         self.owners[bone.id] = owner;
         for child in &bone.children {
-            self.visit(child, scale, Some(owner));
+            self.visit(child, scale, Some(owner), rig);
         }
     }
 }
@@ -424,6 +421,41 @@ pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffe
                 stack.extend(&bone.children);
             }
             em.entity_trashcan.push(id);
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn humanoid_leg_bodies_keep_their_joints_and_own_the_feet() {
+    use crate::wgpu_backend::data_loader::import_bone_data;
+    for (path, scale, thighs) in [
+        (
+            "resources/models/animated/Peasant1/mesh.txt",
+            1.0,
+            ["Thigh_L", "Thigh_R"],
+        ),
+        (
+            "resources/models/animated/y_robot/y_robot_bc.txt",
+            0.0135,
+            ["mixamorig:LeftUpLeg", "mixamorig:RightUpLeg"],
+        ),
+    ] {
+        let (root, animator, _, _) = import_bone_data(path, false, None);
+        let def = Definition::build(&root, Vec3::splat(scale), &animator.rig);
+        for (name, chain) in thighs.into_iter().zip(animator.rig.legs.unwrap()) {
+            let thigh = root.children.iter().find(|b| b.name == name).unwrap();
+            let calf = &thigh.children[0];
+            let foot = &calf.children[0];
+            assert_eq!(chain.ids, [thigh.id, calf.id, foot.id]);
+            let upper = def.owners[thigh.id];
+            let lower = def.owners[calf.id];
+            assert_eq!(def.parts[upper].bone, thigh.id);
+            assert_eq!(def.parts[lower].bone, calf.id);
+            let (parent, knee, _) = def.parts[lower].parent.as_ref().unwrap();
+            assert_eq!(*parent, upper);
+            assert!((knee.max.x.to_degrees() - 135.0).abs() < 0.001);
+            assert_eq!(def.owners[foot.id], lower);
         }
     }
 }

@@ -1,6 +1,6 @@
 use super::{animator::Animator, skellington::Bone};
 use crate::{enums_types::AnimationType, util::data_structure::HashMapGetPairMut};
-use std::collections::HashMap;
+
 use AnimationType::{Freefall, Idle, Jump, Run};
 
 #[derive(Clone, Debug, Default)]
@@ -14,15 +14,28 @@ pub struct UpperBodyLayer {
     mask: Vec<f32>,
 }
 
-fn resolve_mask(bone: &Bone, inherited: f32, config: &HashMap<String, f32>, mask: &mut [f32]) {
-    let weight = config
-        .get(&bone.name)
-        .copied()
-        .unwrap_or(inherited)
+fn resolve_mask(
+    bone: &Bone,
+    inherited: f32,
+    spine: &[usize],
+    weights: &[f32; 3],
+    mask: &mut [f32],
+) {
+    // Lower, intermediate and top spine weights. Descendants inherit the closest joint.
+    let weight = spine
+        .iter()
+        .position(|&id| id == bone.id)
+        .map_or(inherited, |i| {
+            if i + 1 == spine.len() {
+                weights[2]
+            } else {
+                weights[i.min(1)]
+            }
+        })
         .clamp(0.0, 1.0);
     mask[bone.id] = weight;
     for child in &bone.children {
-        resolve_mask(child, weight, config, mask);
+        resolve_mask(child, weight, spine, weights, mask);
     }
 }
 
@@ -39,6 +52,7 @@ impl Animator {
 
     pub fn start_upper_body_layer(&mut self, skeleton: &Bone, clip: AnimationType) -> bool {
         if matches!(clip, Run | Idle | Jump | Freefall)
+            || self.rig.spine.is_empty()
             || self.upper_body_layer.disabled
             || ![Run, Idle, clip]
                 .iter()
@@ -48,12 +62,12 @@ impl Animator {
         }
         let layer = &mut self.upper_body_layer;
         if layer.mask.is_empty() {
-            let config = serde_json::from_str(include_str!("../../config/peasant_upper_body.json"))
-                .expect("invalid Peasant upper body mask");
+            let config = serde_json::from_str(include_str!("../../config/upper_body.json"))
+                .expect("invalid upper body mask");
             layer
                 .mask
                 .resize(self.animations[&Run].current_pose.len(), 0.0);
-            resolve_mask(skeleton, 0.0, &config, &mut layer.mask);
+            resolve_mask(skeleton, 0.0, &self.rig.spine, &config, &mut layer.mask);
         }
         layer.swing = Some(clip);
         layer.moving = true;

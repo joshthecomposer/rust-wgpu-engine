@@ -399,6 +399,11 @@ impl Game {
                     &mut self.command_buffer,
                     self.time.fixed_dt,
                 );
+                crate::animation::foot_ik::update(
+                    &mut self.world.ecs,
+                    &self.physics,
+                    self.time.fixed_dt,
+                );
                 physics::push_weapon_kinematics_from_bones(&mut self.world.ecs, &mut self.physics);
             }
 
