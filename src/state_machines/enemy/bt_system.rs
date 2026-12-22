@@ -22,7 +22,7 @@ pub fn update(em: &mut EntityManager) {
         let mut ctx = BtContext::default();
         let ctrl = em.enemy_controllers.get_mut(id).unwrap();
 
-        if ctrl.took_damage {
+        if em.animators.get(id).is_some_and(|a| a.in_hitstun()) {
             continue;
         }
 

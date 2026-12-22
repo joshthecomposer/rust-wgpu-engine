@@ -32,6 +32,7 @@ pub struct Animation {
     pub lod_skip: u32,
     pub lod_counter: u32,
     pub interrupt_frame: Option<u32>,
+    pub hyper_armor: Vec<[u32; 2]>,
     pub reset_on_change: bool,
     pub do_root_motion: bool,
     pub projectile_frame: Option<u32>,
@@ -59,10 +60,18 @@ impl Animation {
             lod_skip: 0,
             lod_counter: 0,
             interrupt_frame: None,
+            hyper_armor: Vec::new(),
             reset_on_change: true,
             do_root_motion: false,
             projectile_frame: None,
         }
+    }
+
+    pub fn has_hyper_armor(&self) -> bool {
+        let frame = self.current_segment.get();
+        self.hyper_armor
+            .iter()
+            .any(|&[start, end]| (start..=end).contains(&frame))
     }
 
     pub fn can_interrupt(&self) -> bool {
@@ -152,7 +161,8 @@ impl Animation {
         if skeleton.name == root_motion_state.root_bone {
             let source = if mask.is_none() && other_animation.do_root_motion {
                 Some(next_key.clone())
-            } else if self.do_root_motion {
+            } else if self.do_root_motion && next_key != AnimationType::Stagger {
+                // A cancelled swing must not keep driving the enemy through hitstun.
                 Some(current_key.clone())
             } else {
                 None

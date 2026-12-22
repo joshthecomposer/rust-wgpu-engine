@@ -1,4 +1,5 @@
 use glam::Quat;
+use rand::Rng;
 
 use crate::{
     command_buffer::{CommandBuffer, ImpulseKind, LocoCmd, LocoIntent, LocoSpace},
@@ -36,25 +37,43 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
         if ctrl.life_state != LifeState::Alive {
             continue;
         }
-        if ctrl.took_damage
-            && !matches!(
-                anim_name,
-                AnimationType::Basic1
-                    | AnimationType::Basic2
-                    | AnimationType::Basic3
-                    | AnimationType::OSBasic1
-                    | AnimationType::OSBasic2
-                    | AnimationType::OSBasic3
-                    | AnimationType::Roll
-            )
-        {
-            cmds.next_anim(eid, AnimationType::Stagger, None);
+        if animator.in_hitstun() {
             continue;
         }
 
         let weap_id = em.active_items.get(eid).and_then(|w| w.right_hand);
-
-        let desired_action = ctrl.desired_action;
+        let mut desired_action = ctrl.desired_action;
+        if ctrl.breakout_ready() {
+            ctrl.reaction = Default::default();
+            // Use the same weapon lookup and action execution as the regular AI.
+            if let Some(weapon) = weap_id
+                .filter(|id| em.weapon_abilities.contains(*id))
+                .and_then(|id| em.weapon_helper.get(id))
+            {
+                let available = |name: &str| {
+                    AnimationType::from_str(name)
+                        .is_some_and(|clip| animator.animations.contains_key(&clip))
+                };
+                let can_roll = available(&weapon.dash);
+                let can_attack = weapon
+                    .basic_chain
+                    .first()
+                    .is_some_and(|name| available(name));
+                if can_roll || can_attack {
+                    let dodge = can_roll
+                        && (!can_attack
+                            || em
+                                .rng
+                                .random_bool(ctrl.stagger.dodge_chance.clamp(0.0, 1.0)));
+                    desired_action = Some(if dodge {
+                        ActionKind::Dodge
+                    } else {
+                        ActionKind::AttackPlayer
+                    });
+                    ctrl.reaction.armor_remaining = ctrl.stagger.breakout_hyper_armor_duration;
+                }
+            }
+        }
         let leaving_block =
             ctrl.current_action == ActionKind::Block && desired_action != Some(ActionKind::Block);
 
@@ -62,11 +81,7 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
             cmds.set_anim_hold(eid, AnimationType::Block, false, weap_id);
         }
 
-        let health = em.healths.get(eid).unwrap();
-
-        let dying = *health <= 0.0;
-
-        let can_switch_action = anim.can_interrupt() || leaving_block || dying;
+        let can_switch_action = anim.can_interrupt() || leaving_block;
 
         let next_action = if can_switch_action {
             desired_action
@@ -110,7 +125,8 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
                 }
 
                 match anim_name {
-                    AnimationType::Basic1
+                    AnimationType::Stagger
+                    | AnimationType::Basic1
                     | AnimationType::Basic2
                     | AnimationType::Basic3
                     | AnimationType::OSBasic1

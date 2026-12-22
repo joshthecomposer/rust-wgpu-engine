@@ -43,6 +43,13 @@ impl Animator {
         }
     }
 
+    pub fn in_hitstun(&self) -> bool {
+        self.next_animation == AnimationType::Stagger
+            && self
+                .get_next_animation()
+                .is_some_and(|clip| !clip.can_interrupt())
+    }
+
     pub fn get_current_animation(&self) -> Option<&Animation> {
         self.animations.get(&self.current_animation)
     }

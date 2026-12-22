@@ -555,8 +555,13 @@ impl EntityManager {
                     "Enemy" => {
                         self.destinations.insert(parent_id, position);
 
-                        self.enemy_controllers
-                            .insert(parent_id, EnemyController::default());
+                        self.enemy_controllers.insert(
+                            parent_id,
+                            EnemyController {
+                                stagger: archetype.stagger.unwrap_or_default(),
+                                ..Default::default()
+                            },
+                        );
 
                         self.projectile_controllers
                             .insert(parent_id, ProjectileController::new());
@@ -726,6 +731,7 @@ impl EntityManager {
 
                     anim.hold_frame = prop.hold_frame;
                     anim.interrupt_frame = prop.interrupt_frame;
+                    anim.hyper_armor = prop.hyper_armor.clone().unwrap_or_default();
                     anim.reset_on_change = prop.reset_on_change;
                     anim.do_root_motion = prop.do_root_motion;
                     anim.projectile_frame = prop.projectile_frame;
@@ -1926,6 +1932,7 @@ impl EntityManager {
                                 hurtbox_activation: None,
                                 hold_frame: None,
                                 interrupt_frame: None,
+                                hyper_armor: None,
                                 reset_on_change: true,
                                 do_root_motion: false,
                                 projectile_frame: None,

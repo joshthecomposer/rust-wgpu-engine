@@ -4,7 +4,8 @@ use crate::{
     command_buffer::{CommandBuffer, ImpulseKind, PartCmd, PartKind},
     entity_manager::EntityManager,
     enums_types::{
-        DamagePayload, DamageSource, Knockback, LifeState, StatusEffect, StatusEffectHelper,
+        AnimationType, DamagePayload, DamageSource, Knockback, LifeState, StatusEffect,
+        StatusEffectHelper,
     },
     physics::{self, PhysicsState},
 };
@@ -47,7 +48,7 @@ fn resolve_melee_hits_for_source(
     ps: &PhysicsState,
     cmds: &mut CommandBuffer,
 ) {
-    if em.ragdolls.contains(source_id) {
+    if em.ragdolls.contains(source_id) || em.healths.get(source_id).is_some_and(|h| *h <= 0.0) {
         return;
     }
     let source_pill_handle = match em.physics_handles.get(source_id) {
@@ -406,7 +407,9 @@ fn apply_damage_payload(
     }
 
     spawn_damage_particles(em, cmds, victim_id);
-    mark_victim_damaged(em, victim_id, victim_faction, health_after_damage);
+    if payload.damage > 0.0 && health_after_damage > 0.0 {
+        mark_victim_damaged(em, victim_id, victim_faction);
+    }
     if let Some(kb) = payload.knockback_power {
         match source {
             DamageSource::Entity(source_id) => {
@@ -529,12 +532,7 @@ fn spawn_damage_particles(em: &EntityManager, cmds: &mut CommandBuffer, victim_i
     }
 }
 
-fn mark_victim_damaged(
-    em: &mut EntityManager,
-    victim_id: usize,
-    victim_faction: &str,
-    health_after_damage: f32,
-) {
+fn mark_victim_damaged(em: &mut EntityManager, victim_id: usize, victim_faction: &str) {
     match victim_faction {
         "Player" => {
             let Some(target_ctrl) = em.player_controllers.get_mut(victim_id) else {
@@ -543,10 +541,38 @@ fn mark_victim_damaged(
             target_ctrl.took_damage = true;
         }
         "Enemy" => {
-            let Some(target_ctrl) = em.enemy_controllers.get_mut(victim_id) else {
+            let Some(ctrl) = em.enemy_controllers.get_mut(victim_id) else {
                 return;
             };
-            target_ctrl.took_damage = true;
+            let Some(animator) = em.animators.get_mut(victim_id) else {
+                return;
+            };
+            // Decide on the impact frame. Protected hits never queue a later reaction.
+            if ctrl.life_state != LifeState::Alive
+                || ctrl.breakout_ready()
+                || ctrl.reaction.armor_remaining > 0.0
+                || !animator.animations.contains_key(&AnimationType::Stagger)
+                || animator
+                    .get_next_animation()
+                    .is_some_and(|clip| clip.has_hyper_armor())
+            {
+                return;
+            }
+
+            ctrl.reaction.count += 1;
+            ctrl.reaction.reset_remaining = ctrl.stagger.reset_time;
+            if let Some(block) = animator.animations.get_mut(&AnimationType::Block) {
+                block.do_hold = false;
+            }
+            // Switch the target immediately so the remaining melee checks this tick
+            // cannot use the interrupted swing. Repeated hits restart the same clip.
+            animator.set_next_animation(AnimationType::Stagger);
+            let stagger = animator
+                .animations
+                .get_mut(&AnimationType::Stagger)
+                .unwrap();
+            stagger.current_time = 0.0;
+            stagger.current_segment.set(0);
         }
         _ => (),
     }

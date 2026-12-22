@@ -49,6 +49,8 @@ pub struct AnimationPropHelper {
     pub hold_frame: Option<u32>,
     #[serde(default)]
     pub interrupt_frame: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyper_armor: Option<Vec<[u32; 2]>>,
     #[serde(default = "default_true")]
     pub reset_on_change: bool,
     #[serde(default)]
@@ -77,6 +79,8 @@ pub struct EntityTypeHelper {
     pub animation_properties: Option<Vec<AnimationPropHelper>>,
     #[serde(default)]
     pub item_bones: Option<ItemBoneNames>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stagger: Option<crate::enums_types::StaggerConfig>,
     pub aggro_range: Option<f32>,
     pub pickup_range: Option<f32>,
     pub hitbox: HitboxShape,
@@ -97,6 +101,7 @@ impl Default for EntityTypeHelper {
             ragdoll: None,
             animation_properties: None,
             item_bones: None,
+            stagger: None,
             aggro_range: None,
             pickup_range: None,
             hitbox: HitboxShape::BoundingBox,

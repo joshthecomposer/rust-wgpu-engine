@@ -917,6 +917,12 @@
       "root_bone": null
     },
     "Peasant1": {
+      "stagger": {
+        "max_consecutive_staggers": 3,
+        "reset_time": 2.5,
+        "breakout_hyper_armor_duration": 0.75,
+        "dodge_chance": 0.5
+      },
       "rot_correction": [
         0.0,
         0.0,
@@ -963,6 +969,7 @@
         },
         {
           "name": "Basic1",
+          "hyper_armor": null,
           "one_shots": {
             "Footstep": []
           },
@@ -982,6 +989,7 @@
         },
         {
           "name": "Basic2",
+          "hyper_armor": [[10, 15]],
           "one_shots": {
             "Footstep": []
           },
@@ -1001,6 +1009,7 @@
         },
         {
           "name": "Basic3",
+          "hyper_armor": [[10, 22]],
           "one_shots": {
             "Footstep": []
           },
@@ -1062,6 +1071,7 @@
         },
         {
           "name": "OSBasic1",
+          "hyper_armor": null,
           "one_shots": {},
           "continuous_sounds": [],
           "hurtbox_activation": [
@@ -1079,6 +1089,7 @@
         },
         {
           "name": "OSBasic2",
+          "hyper_armor": [[7, 15]],
           "one_shots": {},
           "continuous_sounds": [],
           "hurtbox_activation": [
@@ -1096,6 +1107,7 @@
         },
         {
           "name": "OSBasic3",
+          "hyper_armor": [[6, 21]],
           "one_shots": {},
           "continuous_sounds": [],
           "hurtbox_activation": [
@@ -1113,6 +1125,7 @@
         },
         {
           "name": "Roll",
+          "hyper_armor": [[0, 29]],
           "one_shots": {},
           "continuous_sounds": [],
           "hurtbox_activation": null,

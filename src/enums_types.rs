@@ -191,23 +191,63 @@ impl Default for PlayerController {
     }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(default)]
+pub struct StaggerConfig {
+    pub max_consecutive_staggers: u32,
+    pub reset_time: f32,
+    pub breakout_hyper_armor_duration: f32,
+    pub dodge_chance: f64,
+}
+
+impl Default for StaggerConfig {
+    fn default() -> Self {
+        Self {
+            max_consecutive_staggers: 3,
+            reset_time: 2.5,
+            breakout_hyper_armor_duration: 0.75,
+            dodge_chance: 0.5,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StaggerState {
+    pub count: u32,
+    pub reset_remaining: f32,
+    pub armor_remaining: f32,
+}
+
 #[derive(Debug)]
 pub struct EnemyController {
-    pub took_damage: bool,
-    pub taken_damage_ago: f32,
-    pub taken_damage_ttl: f32,
+    pub stagger: StaggerConfig,
+    pub reaction: StaggerState,
     pub desired_action: Option<ActionKind>,
     pub current_action: ActionKind,
     pub life_state: LifeState,
     pub dying_counter: f32,
 }
 
+impl EnemyController {
+    pub fn breakout_ready(&self) -> bool {
+        self.reaction.count >= self.stagger.max_consecutive_staggers.max(1)
+    }
+
+    pub fn tick_reaction(&mut self, dt: f32) {
+        self.reaction.armor_remaining = (self.reaction.armor_remaining - dt).max(0.0);
+        self.reaction.reset_remaining = (self.reaction.reset_remaining - dt).max(0.0);
+        // Once earned, the breakout survives until the final stagger recovers.
+        if self.reaction.reset_remaining == 0.0 && !self.breakout_ready() {
+            self.reaction.count = 0;
+        }
+    }
+}
+
 impl Default for EnemyController {
     fn default() -> Self {
         Self {
-            took_damage: false,
-            taken_damage_ago: 0.0,
-            taken_damage_ttl: 0.875,
+            stagger: StaggerConfig::default(),
+            reaction: StaggerState::default(),
             desired_action: None,
             current_action: ActionKind::Idle,
             life_state: LifeState::Alive,
