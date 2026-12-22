@@ -296,6 +296,7 @@ pub enum PartKind {
     // id of the weapon it originates from (it will come from the end of the bounding box)
     WeaponOrigin(usize),
     EntityOrigin(usize), // for instance the feet of the player
+    FollowEntity(usize), // move the emitter while leaving particles in world space
     WorldOrigin(Vec3),   // anywhere in the world
 }
 

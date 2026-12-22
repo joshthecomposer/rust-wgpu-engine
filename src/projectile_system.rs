@@ -1,9 +1,8 @@
 use glam::vec3;
 
 use crate::{
-    command_buffer::{CommandBuffer, SoundCmd, SoundKind},
+    command_buffer::{CommandBuffer, PartCmd, PartKind},
     entity_manager::EntityManager,
-    enums_types::AnimationType,
     physics::PhysicsState,
 };
 
@@ -72,6 +71,17 @@ fn spawn_projectiles(
         else {
             continue;
         };
+
+        if matches!(
+            em.entity_types.get(id).map(String::as_str),
+            Some("Staff" | "FireStaff" | "IceStaff")
+        ) {
+            cmds.particles.push(PartCmd {
+                name: "StaffProjectileTrail".into(),
+                kind: PartKind::FollowEntity(sphere_id),
+                direction: glam::Vec3::Y,
+            });
+        }
 
         let yaw = em.yaws.get(parent_id).unwrap();
         // direction * something

@@ -25,6 +25,7 @@ pub struct Emitter {
 
     pub pps: Option<usize>,
     pub emit_accumulator: f32,
+    follow_entity: Option<usize>,
     pub origin: Vec3,
     pub texture_path: Option<String>,
     pub texture_has_alpha: bool,
@@ -61,6 +62,7 @@ impl Emitter {
 
             pps: None,
             emit_accumulator: 0.0,
+            follow_entity: None,
             origin: Vec3::splat(1.0),
             texture_path: None,
             texture_has_alpha: true,
@@ -157,12 +159,12 @@ impl ParticleSystem {
         current_id
     }
 
-    pub fn spawn_oneshot_emitter(
+    fn spawn_emitter(
         &mut self,
         emitter_name: &str,
         origin: Vec3,
         direction: Option<Vec3>,
-    ) {
+    ) -> &mut Emitter {
         let mut emitter = Emitter::new();
 
         let ed = match self.emitter_data.one_shot_data.get(emitter_name) {
@@ -182,6 +184,7 @@ impl ParticleSystem {
         emitter.name = ed.name.clone();
         emitter.texture_has_alpha = ed.texture_has_alpha;
         self.emitters.push(emitter);
+        self.emitters.last_mut().unwrap()
     }
 
     pub fn update(&mut self, dt: f32, cmds: &mut CommandBuffer, em: &EntityManager) {
@@ -207,20 +210,22 @@ impl ParticleSystem {
 
                     let direction = vec3(yaw.sin(), 0.0, yaw.cos());
 
-                    self.spawn_oneshot_emitter(&c.name, *origin, Some(direction));
+                    self.spawn_emitter(&c.name, *origin, Some(direction));
                 }
-                PartKind::EntityOrigin(id) => {
+                PartKind::EntityOrigin(id) | PartKind::FollowEntity(id) => {
                     let Some(trans) = em.transforms.get(id) else {
                         eprintln!("Failed to find the transform for the entity");
                         continue;
                     };
 
-                    self.spawn_oneshot_emitter(&c.name, trans.position, Some(c.direction));
+                    let emitter = self.spawn_emitter(&c.name, trans.position, Some(c.direction));
+                    if matches!(c.kind, PartKind::FollowEntity(_)) {
+                        emitter.follow_entity = Some(id);
+                    }
                 }
                 PartKind::WorldOrigin(pos) => {
-                    self.spawn_oneshot_emitter(&c.name, pos, Some(c.direction));
+                    self.spawn_emitter(&c.name, pos, Some(c.direction));
                 }
-                _ => eprintln!("Not implemented yet in the command system"),
             }
         }
 
@@ -230,17 +235,27 @@ impl ParticleSystem {
         let ed = &self.emitter_data;
 
         for e in self.emitters.iter_mut() {
-            Self::update_emitter(e, dt, ed);
+            let previous = e.origin;
+            if let Some(id) = e.follow_entity {
+                if let Some(transform) = em.transforms.get(id) {
+                    e.origin = transform.position;
+                } else {
+                    e.follow_entity = None;
+                    e.pps = None;
+                }
+            }
+            Self::update_emitter(e, dt, ed, previous);
         }
         self.emitters.retain(|e| e.alive);
 
         for se in self.staged_emitters.iter_mut() {
-            Self::update_emitter(&mut se.emitter, dt, ed);
+            let origin = se.emitter.origin;
+            Self::update_emitter(&mut se.emitter, dt, ed, origin);
         }
         self.staged_emitters.retain(|se| se.emitter.alive);
     }
 
-    fn update_emitter(emitter: &mut Emitter, dt: f32, emitter_data: &EmitterData) {
+    fn update_emitter(emitter: &mut Emitter, dt: f32, emitter_data: &EmitterData, previous: Vec3) {
         let gravity = Vec3::new(0.0, emitter.gravity, 0.0);
 
         let def: EmitterBlackboard = if let Some(bb) = &emitter.editor_blackboard {
@@ -254,13 +269,15 @@ impl ParticleSystem {
         };
 
         if let Some(pps) = emitter.pps {
-            if pps > 0 {
+            if pps > 0 && dt > 0.0 {
                 emitter.emit_accumulator += dt;
                 let seconds_per_particle = 1.0 / pps as f32;
 
                 while emitter.emit_accumulator >= seconds_per_particle {
                     emitter.emit_accumulator -= seconds_per_particle;
-                    ParticleSystem::spawn_particle(emitter, &def);
+                    // Sample the path at each emission time, even on slow frames.
+                    let origin = emitter.origin.lerp(previous, emitter.emit_accumulator / dt);
+                    Self::spawn_particle(emitter, &def, origin);
                 }
             }
         }
@@ -324,9 +341,7 @@ impl ParticleSystem {
         }
     }
 
-    pub fn spawn_particle(emitter: &mut Emitter, ed: &EmitterBlackboard) {
-        let origin = emitter.origin;
-
+    fn spawn_particle(emitter: &mut Emitter, ed: &EmitterBlackboard, origin: Vec3) {
         let desired_dir = if ed.direction.length_squared() > 0.0 {
             Some(ed.direction.normalize())
         } else {
@@ -338,7 +353,7 @@ impl ParticleSystem {
 
     pub fn calculate_particle_data(
         ed: &EmitterBlackboard,
-        _origin: Vec3,
+        origin: Vec3,
         direction: Option<Vec3>,
         emitter: &mut Emitter,
     ) {
@@ -379,7 +394,7 @@ impl ParticleSystem {
             let local_offset = vec3(radius * angle.cos(), 0.0, radius * angle.sin());
 
             let world_offset = rot * local_offset;
-            let position = emitter.origin + world_offset;
+            let position = origin + world_offset;
 
             let local_dir = local_offset.normalize_or_zero();
 
