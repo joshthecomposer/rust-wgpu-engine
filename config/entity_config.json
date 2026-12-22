@@ -1156,6 +1156,7 @@
         },
         {
           "name": "Spin2Win",
+          "weapon_trail": "Spin2Win",
           "one_shots": {},
           "continuous_sounds": [],
           "hurtbox_activation": null,

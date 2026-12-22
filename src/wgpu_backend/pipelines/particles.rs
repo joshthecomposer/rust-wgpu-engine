@@ -292,44 +292,7 @@ pub fn build(
         immediate_size: 0,
     });
 
-    // Particle-specific MRT blend:
-    //   scene  = SrcAlpha / (1 - SrcAlpha)  -> standard alpha compositing
-    //   bright = One / One                  -> additive emissive accumulation
-    // Built inline (not via the shared helper) because particles need
-    // depth_write_enabled=false and per-target blend states.
-    let scene_blend = wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::SrcAlpha,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        },
-    };
-    let bright_blend = wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent::REPLACE,
-    };
-
-    let particle_color_targets = [
-        Some(wgpu::ColorTargetState {
-            format: scene_format,
-            blend: Some(scene_blend),
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        Some(wgpu::ColorTargetState {
-            format: bright_format,
-            blend: Some(bright_blend),
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-    ];
+    let particle_color_targets = super::effect_targets(scene_format, bright_format);
 
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Particles Pipeline"),

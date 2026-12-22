@@ -14,6 +14,7 @@ mod lights;
 mod macros;
 mod movement_system;
 mod particles;
+mod ribbon_trails;
 mod physics;
 mod ragdoll;
 mod platform;

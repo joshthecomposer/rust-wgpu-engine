@@ -4,10 +4,51 @@ pub mod custom_ui;
 pub mod gizmo;
 pub mod hdr;
 pub mod particles;
+pub mod ribbons;
 pub mod shadows;
 pub mod shared;
 pub mod skybox;
 pub mod static_model;
+
+// Alpha-composite scene color and add opacity-weighted bloom.
+fn effect_targets(
+    scene_format: wgpu::TextureFormat,
+    bright_format: wgpu::TextureFormat,
+) -> [Option<wgpu::ColorTargetState>; 2] {
+    let scene_blend = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    let bright_blend = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent::REPLACE,
+    };
+
+    [
+        Some(wgpu::ColorTargetState {
+            format: scene_format,
+            blend: Some(scene_blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: bright_format,
+            blend: Some(bright_blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+    ]
+}
 
 fn create_render_pipeline(
     device: &wgpu::Device,

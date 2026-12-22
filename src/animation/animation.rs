@@ -8,6 +8,7 @@ use crate::{
         animator::RootMotionState,
         skellington::{Bone, BoneJoinInfo, BoneTransformTrack},
     },
+    config::entity_config::WeaponEffects,
     enums_types::{AnimationType, FrameActivation, ANIMATION_EPSILON},
     sound::sound_manager::{ContinuousSound, OneShot},
 };
@@ -47,6 +48,7 @@ pub struct Animation {
     pub current_pose: Vec<Mat4>,
 
     pub current_segment: std::cell::Cell<u32>,
+    pub weapon_effects: WeaponEffects,
     pub one_shots: Vec<OneShot>,
     pub continuous_sounds: Vec<ContinuousSound>,
     pub hurtbox_activation: Option<Vec<FrameActivation>>,
@@ -73,6 +75,7 @@ impl Animation {
             current_pose: vec![],
 
             current_segment: std::cell::Cell::new(0),
+            weapon_effects: WeaponEffects::default(),
             one_shots: vec![],
             continuous_sounds: vec![],
             hurtbox_activation: None,

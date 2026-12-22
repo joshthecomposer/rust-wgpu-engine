@@ -657,6 +657,7 @@ impl EntityManager {
                         anim.hurtbox_activation = Some(list);
                     }
 
+                    anim.weapon_effects = prop.weapon_effects.clone();
                     anim.hold_frame = prop.hold_frame;
                     anim.interrupt_frame = prop.interrupt_frame;
                     anim.hyper_armor = prop.hyper_armor.clone().unwrap_or_default();
@@ -1790,6 +1791,7 @@ impl EntityManager {
                         "ANIMATION_NAME:" => match parts[1].trim() {
                             "Idle" => anim_props.push(AnimationPropHelper {
                                 name: AnimationType::Idle,
+                                weapon_effects: Default::default(),
                                 one_shots: HashMap::new(),
                                 continuous_sounds: vec![],
                                 hurtbox_activation: None,

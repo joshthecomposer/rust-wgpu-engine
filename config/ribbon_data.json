@@ -1,0 +1,10 @@
+{
+  "Spin2Win": {
+    "lifetime": 0.18,
+    "color": [1.0, 1.0, 1.0, 0.8],
+    "start_offset": 0.2,
+    "end_offset": 1.0,
+    "fade_power": 2.0,
+    "has_bloom": false
+  }
+}

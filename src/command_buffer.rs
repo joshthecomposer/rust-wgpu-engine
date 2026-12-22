@@ -14,6 +14,7 @@ pub struct CommandBuffer {
     pub anim: Vec<AnimCmd>,
     pub loco: Vec<LocoCmd>,
     pub particles: Vec<PartCmd>,
+    pub ribbons: Vec<RibbonCmd>,
     pub combat: Vec<CombCmd>,
     pub ecs: Vec<EcsCmd>,
 }
@@ -291,13 +292,28 @@ pub struct PartCmd {
     pub direction: Vec3,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RibbonCmd {
+    pub weapon: usize,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PartKind {
+    // Renewed each simulation tick while the animation is active.
+    FollowWeaponTip(usize),
+    FollowWeaponLength(usize),
     // id of the weapon it originates from (it will come from the end of the bounding box)
     WeaponOrigin(usize),
     EntityOrigin(usize), // for instance the feet of the player
     FollowEntity(usize), // move the emitter while leaving particles in world space
     WorldOrigin(Vec3),   // anywhere in the world
+}
+
+impl PartKind {
+    pub fn follows_weapon(self) -> bool {
+        matches!(self, Self::FollowWeaponTip(_) | Self::FollowWeaponLength(_))
+    }
 }
 
 // ==================================================================================

@@ -1,7 +1,8 @@
 use glam::{Quat, Vec3};
 
 use crate::{
-    command_buffer::{AnimOp, CombCmd, CommandBuffer, ImpulseKind, PartCmd, PartKind},
+    command_buffer::{AnimOp, CombCmd, CommandBuffer, ImpulseKind, PartCmd, PartKind, RibbonCmd},
+    config::entity_config::WeaponEffects,
     entity_manager::EntityManager,
     enums_types::AnimationType,
 };
@@ -12,6 +13,9 @@ pub fn update(
     cmds: &mut CommandBuffer,
     dt: f32,
 ) {
+    // Several simulation ticks may precede one render frame. Only the last
+    // weapon attachments apply, but keep every queued burst and projectile.
+    cmds.particles.retain(|cmd| !cmd.kind.follows_weapon());
     let acmds = std::mem::take(&mut cmds.anim);
 
     for c in acmds {
@@ -134,6 +138,10 @@ pub fn update(
 
         let anim = animator.get_next_animation().unwrap();
 
+        if let Some(weapon) = em.active_items.get(id).and_then(|items| items.right_hand) {
+            queue_weapon_effects(&anim.weapon_effects, weapon, cmds);
+        }
+
         if let Some(active_range_list) = &anim.hurtbox_activation {
             for fa in active_range_list {
                 if fa.segment_range.contains(&anim.current_segment.get()) {
@@ -179,4 +187,57 @@ pub fn update(
             }
         }
     }
+}
+
+fn queue_weapon_effects(effects: &WeaponEffects, weapon: usize, cmds: &mut CommandBuffer) {
+    if let Some(name) = &effects.weapon_particles {
+        cmds.particles.push(PartCmd {
+            name: name.clone(),
+            kind: if effects.weapon_particles_along_length {
+                PartKind::FollowWeaponLength(weapon)
+            } else {
+                PartKind::FollowWeaponTip(weapon)
+            },
+            direction: Vec3::Y,
+        });
+    }
+    if let Some(name) = &effects.weapon_trail {
+        cmds.ribbons.push(RibbonCmd {
+            weapon,
+            name: name.clone(),
+        });
+    }
+}
+
+#[test]
+fn animation_weapon_effects_are_independent() {
+    use crate::config::entity_config::AnimationPropHelper;
+    let commands = |properties: &str| {
+        let anim: AnimationPropHelper = serde_json::from_str(properties).unwrap();
+        let mut cmds = CommandBuffer::default();
+        queue_weapon_effects(&anim.weapon_effects, 7, &mut cmds);
+        cmds
+    };
+    let both = commands(
+        r#"{"name":"Spin2Win","one_shots":{},"weapon_particles":"embers","weapon_trail":"slash"}"#,
+    );
+    assert_eq!(both.particles[0].kind, PartKind::FollowWeaponTip(7));
+    assert_eq!(both.particles[0].name, "embers");
+    assert_eq!(
+        both.ribbons,
+        [RibbonCmd {
+            weapon: 7,
+            name: "slash".into()
+        }]
+    );
+
+    let ribbon = commands(r#"{"name":"Spin2Win","one_shots":{},"weapon_trail":"slash"}"#);
+    assert!(ribbon.particles.is_empty());
+    assert_eq!(ribbon.ribbons, both.ribbons);
+
+    let sparks = commands(
+        r#"{"name":"Slash","one_shots":{},"weapon_particles":"embers","weapon_particles_along_length":true}"#,
+    );
+    assert_eq!(sparks.particles[0].kind, PartKind::FollowWeaponLength(7));
+    assert!(sparks.ribbons.is_empty());
 }

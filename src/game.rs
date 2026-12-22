@@ -449,6 +449,12 @@ impl Game {
                     self.time.fixed_dt,
                 );
                 physics::push_weapon_kinematics_from_bones(&mut self.world.ecs, &mut self.physics);
+                self.world.particles.update_weapon_effects(
+                    &mut self.command_buffer,
+                    &self.world.ecs,
+                    &self.physics,
+                    self.time.fixed_dt,
+                );
             }
 
             self.time.end_fixed_step();

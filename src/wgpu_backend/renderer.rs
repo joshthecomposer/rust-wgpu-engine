@@ -23,6 +23,7 @@ use crate::{
             gizmo as gizmo_pipeline,
             hdr::{self, HdrCompositeParams, HdrResources},
             particles::{self, ParticleResources},
+            ribbons::RibbonRenderer,
             shadows::{self, ShadowResources},
             shared::{self, CameraBinding, DirLightBinding, SharedLayouts},
             skybox::{self, SkyboxResources},
@@ -58,6 +59,7 @@ pub struct Renderer {
     pub static_model: StaticModelResources,
     pub animated_model: AnimatedModelResources,
     pub particles: ParticleResources,
+    ribbons: RibbonRenderer,
     pub bloom: BloomResources,
     pub hdr: HdrResources,
     pub gizmo: GizmoRenderer,
@@ -226,6 +228,14 @@ impl Renderer {
             DEPTH_FORMAT,
         );
 
+        let ribbons = RibbonRenderer::new(
+            &device,
+            &shared_layouts,
+            hdr.scene_format,
+            hdr.bright_format,
+            DEPTH_FORMAT,
+        );
+
         let gizmo = GizmoRenderer::new(
             gizmo_pipeline::build(
                 &device,
@@ -256,6 +266,7 @@ impl Renderer {
             particles,
             bloom,
             hdr,
+            ribbons,
             gizmo,
             render_gizmos: false,
             shadows,
@@ -445,6 +456,8 @@ impl Renderer {
             particles,
         );
 
+        self.ribbons.prepare(&self.device, &self.queue, &particles.ribbons, alpha);
+
         // GPU buffer uploads for gizmos must also happen before begin_render_pass.
         // The toggle is checked here so prepare work (and the per-entity instance
         // upload) is skipped entirely when gizmo rendering is off.
@@ -574,6 +587,8 @@ impl Renderer {
             // alpha-blended on scene, additive on bright. Depth-test on, depth-write off.
             self.particles
                 .draw_all(&mut rp, &self.queue, particles, camera);
+
+            self.ribbons.draw(&mut rp, &self.camera.bind_group);
 
             // GIZMO PASS
             // LineList wireframes for colliders.

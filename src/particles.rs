@@ -8,6 +8,7 @@ use crate::{
         Config,
     },
     entity_manager::EntityManager,
+    ribbon_trails::RibbonTrails,
 };
 
 #[derive(Debug)]
@@ -25,7 +26,8 @@ pub struct Emitter {
 
     pub pps: Option<usize>,
     pub emit_accumulator: f32,
-    follow_entity: Option<usize>,
+    trail_target: Option<PartKind>,
+    blade_base: Option<Vec3>,
     pub origin: Vec3,
     pub texture_path: Option<String>,
     pub texture_has_alpha: bool,
@@ -62,7 +64,8 @@ impl Emitter {
 
             pps: None,
             emit_accumulator: 0.0,
-            follow_entity: None,
+            trail_target: None,
+            blade_base: None,
             origin: Vec3::splat(1.0),
             texture_path: None,
             texture_has_alpha: true,
@@ -93,6 +96,7 @@ pub struct StagedEmitter {
 }
 
 pub struct ParticleSystem {
+    pub ribbons: RibbonTrails,
     pub emitters: Vec<Emitter>,
     pub emitter_data: EmitterData,
 
@@ -106,6 +110,7 @@ impl ParticleSystem {
         let emitter_data = EmitterData::load_from_file(ed_file);
 
         Self {
+            ribbons: RibbonTrails::new(),
             emitters: vec![],
             emitter_data,
 
@@ -187,6 +192,30 @@ impl ParticleSystem {
         self.emitters.last_mut().unwrap()
     }
 
+    pub fn update_weapon_effects(
+        &mut self,
+        cmds: &mut CommandBuffer,
+        em: &EntityManager,
+        physics: &crate::physics::PhysicsState,
+        dt: f32,
+    ) {
+        self.ribbons.update(&mut cmds.ribbons, em, physics, dt);
+        // Stop emission on the first tick without a matching command. Existing
+        // particles finish their lifetimes independently of the weapon.
+        for e in &mut self.emitters {
+            if let Some(target) = e.trail_target.filter(|kind| kind.follows_weapon()) {
+                if !cmds
+                    .particles
+                    .iter()
+                    .any(|c| c.kind == target && c.name == e.name)
+                {
+                    e.trail_target = None;
+                    e.pps = None;
+                }
+            }
+        }
+    }
+
     pub fn update(&mut self, dt: f32, cmds: &mut CommandBuffer, em: &EntityManager) {
         // ==========================
         // evaluate commands
@@ -220,8 +249,38 @@ impl ParticleSystem {
 
                     let emitter = self.spawn_emitter(&c.name, trans.position, Some(c.direction));
                     if matches!(c.kind, PartKind::FollowEntity(_)) {
-                        emitter.follow_entity = Some(id);
+                        emitter.trail_target = Some(c.kind);
                     }
+                }
+                PartKind::FollowWeaponTip(id) | PartKind::FollowWeaponLength(id) => {
+                    if self
+                        .emitters
+                        .iter()
+                        .any(|e| e.trail_target == Some(c.kind) && e.name == c.name)
+                    {
+                        continue;
+                    }
+                    let Some(&tip) = em.world_weapon_tips.get(id) else {
+                        continue;
+                    };
+                    let Some(preset) = self.emitter_data.one_shot_data.get(&c.name) else {
+                        eprintln!("Unknown weapon particle preset: {}", c.name);
+                        continue;
+                    };
+                    if preset.pps.unwrap_or(0) == 0 {
+                        continue;
+                    }
+                    let base = match c.kind {
+                        PartKind::FollowWeaponLength(_) => {
+                            em.collider_transforms.get(id).map(|t| t.position)
+                        }
+                        _ => None,
+                    };
+                    let origin = base.map_or(tip, |b| b.lerp(tip, rng().random::<f32>()));
+                    let emitter = self.spawn_emitter(&c.name, origin, Some(c.direction));
+                    emitter.origin = tip;
+                    emitter.blade_base = base;
+                    emitter.trail_target = Some(c.kind);
                 }
                 PartKind::WorldOrigin(pos) => {
                     self.spawn_emitter(&c.name, pos, Some(c.direction));
@@ -229,33 +288,48 @@ impl ParticleSystem {
             }
         }
 
-        // ==========================
-        // update emitters
-        // ==========================
         let ed = &self.emitter_data;
-
-        for e in self.emitters.iter_mut() {
+        for e in &mut self.emitters {
             let previous = e.origin;
-            if let Some(id) = e.follow_entity {
-                if let Some(transform) = em.transforms.get(id) {
-                    e.origin = transform.position;
+            let previous_base = e.blade_base;
+            if let Some(target) = e.trail_target {
+                let origin = match target {
+                    PartKind::FollowEntity(id) => em.transforms.get(id).map(|t| t.position),
+                    PartKind::FollowWeaponTip(id) | PartKind::FollowWeaponLength(id) => {
+                        if previous_base.is_some() {
+                            e.blade_base = em.collider_transforms.get(id).map(|t| t.position);
+                        }
+                        em.transforms
+                            .get(id)
+                            .and_then(|_| em.world_weapon_tips.get(id).copied())
+                    }
+                    _ => None,
+                };
+                if let Some(origin) = origin {
+                    e.origin = origin;
                 } else {
-                    e.follow_entity = None;
+                    e.trail_target = None;
                     e.pps = None;
                 }
             }
-            Self::update_emitter(e, dt, ed, previous);
+            Self::update_emitter(e, dt, ed, previous, previous_base);
         }
         self.emitters.retain(|e| e.alive);
 
         for se in self.staged_emitters.iter_mut() {
             let origin = se.emitter.origin;
-            Self::update_emitter(&mut se.emitter, dt, ed, origin);
+            Self::update_emitter(&mut se.emitter, dt, ed, origin, None);
         }
         self.staged_emitters.retain(|se| se.emitter.alive);
     }
 
-    fn update_emitter(emitter: &mut Emitter, dt: f32, emitter_data: &EmitterData, previous: Vec3) {
+    fn update_emitter(
+        emitter: &mut Emitter,
+        dt: f32,
+        emitter_data: &EmitterData,
+        previous: Vec3,
+        previous_base: Option<Vec3>,
+    ) {
         let gravity = Vec3::new(0.0, emitter.gravity, 0.0);
 
         let def: EmitterBlackboard = if let Some(bb) = &emitter.editor_blackboard {
@@ -276,7 +350,14 @@ impl ParticleSystem {
                 while emitter.emit_accumulator >= seconds_per_particle {
                     emitter.emit_accumulator -= seconds_per_particle;
                     // Sample the path at each emission time, even on slow frames.
-                    let origin = emitter.origin.lerp(previous, emitter.emit_accumulator / dt);
+                    let t = emitter.emit_accumulator / dt;
+                    let tip = emitter.origin.lerp(previous, t);
+                    let origin = match (emitter.blade_base, previous_base) {
+                        (Some(base), Some(old)) => {
+                            base.lerp(old, t).lerp(tip, rng().random::<f32>())
+                        }
+                        _ => tip,
+                    };
                     Self::spawn_particle(emitter, &def, origin);
                 }
             }

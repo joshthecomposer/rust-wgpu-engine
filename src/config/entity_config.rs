@@ -37,9 +37,21 @@ pub struct ItemBoneNames {
     pub lh: String,
 }
 
+#[derive(Default, Deserialize, Debug, Serialize, Clone)]
+pub struct WeaponEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_particles: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_trail: Option<String>,
+    #[serde(default)]
+    pub weapon_particles_along_length: bool,
+}
+
 #[derive(Deserialize, Debug, Serialize, Clone)]
 pub struct AnimationPropHelper {
     pub name: AnimationType,
+    #[serde(flatten)]
+    pub weapon_effects: WeaponEffects,
     pub one_shots: HashMap<SoundType, Vec<u32>>,
     #[serde(default)]
     pub continuous_sounds: Vec<SoundType>,
