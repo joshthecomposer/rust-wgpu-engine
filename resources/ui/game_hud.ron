@@ -114,6 +114,17 @@ Column(
                 )
             ]
         ),
+        Label(
+            content: "",
+            style: (
+                id: Some("weapon_prompt"),
+                width: Percent(100.0),
+                height: Auto,
+                text_align: Some(Center),
+                font_size: Some(48.0),
+                color: Some(Rgba(1.0, 1.0, 1.0, 0.75)),
+            ),
+        ),
         Row(
             style: (
                 width: Percent(100.0),

@@ -711,6 +711,7 @@ impl Game {
                     &mut self.font_system,
                     &mut ui_ctx,
                     &data,
+                    self.phase == GamePhase::WeaponRoom,
                     portrait_tex,
                     &self.world.ecs,
                     self.time.dt,

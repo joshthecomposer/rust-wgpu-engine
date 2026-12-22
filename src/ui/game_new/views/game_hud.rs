@@ -77,10 +77,24 @@ impl GameHudView {
         font_system: &mut FontSystem,
         ctx: &mut UiContext,
         data: &PlayerHudData,
+        show_weapon_prompt: bool,
         portrait_texture_id: u32,
         em: &EntityManager,
         dt: f32,
     ) {
+        let prompt = if show_weapon_prompt {
+            "Pick up a weapon with G"
+        } else {
+            ""
+        };
+        if let Some(w) = self.tree.find_widget_mut("weapon_prompt") {
+            if let Some(label) = w.as_any_mut().downcast_mut::<Label>() {
+                if label.get_text() != prompt {
+                    label.set_text(prompt.to_owned());
+                    self.tree.force_layout();
+                }
+            }
+        }
         self.tree.layout(font_system);
 
         if let Some(w) = self.tree.find_widget_mut("portrait") {
