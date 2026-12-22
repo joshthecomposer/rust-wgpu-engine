@@ -61,6 +61,7 @@ pub struct Renderer {
     pub particles: ParticleResources,
     ribbons: RibbonRenderer,
     pub bloom: BloomResources,
+    pub bloom_config: crate::config::game_config::BloomConfig,
     pub hdr: HdrResources,
     pub gizmo: GizmoRenderer,
     pub render_gizmos: bool,
@@ -265,6 +266,7 @@ impl Renderer {
             animated_model,
             particles,
             bloom,
+            bloom_config: Default::default(),
             hdr,
             ribbons,
             gizmo,
@@ -597,13 +599,13 @@ impl Renderer {
             }
         }
 
-        self.bloom.render(&mut encoder);
+        self.bloom.render(&mut encoder, self.bloom_config);
 
         self.hdr.write_params(
             &self.queue,
             HdrCompositeParams {
                 exposure: 1.0,
-                bloom_strength: 0.1,
+                bloom_strength: self.bloom_config.intensity.max(0.0),
                 hdr_enabled: HDR_ENABLED,
                 _pad0: 0,
             },

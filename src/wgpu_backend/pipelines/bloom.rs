@@ -1,4 +1,7 @@
-const MAX_BLOOM_MIPS: u32 = 4;
+use crate::config::game_config::BloomConfig;
+
+const REFERENCE_LEVELS: usize = 6;
+const MAX_BLOOM_MIPS: usize = REFERENCE_LEVELS + 2;
 
 pub struct BloomResources {
     _texture: wgpu::Texture,
@@ -7,6 +10,8 @@ pub struct BloomResources {
     source_bind_group: wgpu::BindGroup,
     mip_bind_groups: Vec<wgpu::BindGroup>,
     mips: Vec<wgpu::TextureView>,
+    level_shift: f32,
+    prefilter_pipeline: wgpu::RenderPipeline,
     downsample_pipeline: wgpu::RenderPipeline,
     upsample_pipeline: wgpu::RenderPipeline,
 }
@@ -16,7 +21,7 @@ impl BloomResources {
         &self.mips[0]
     }
 
-    pub fn render(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn render(&self, encoder: &mut wgpu::CommandEncoder, config: BloomConfig) {
         for mip_index in 0..self.mips.len() {
             let bind_group = if mip_index == 0 {
                 &self.source_bind_group
@@ -40,12 +45,22 @@ impl BloomResources {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.downsample_pipeline);
+            pass.set_pipeline(if mip_index == 0 && config.firefly_suppression {
+                &self.prefilter_pipeline
+            } else {
+                &self.downsample_pipeline
+            });
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
 
+        let weights = level_weights(self.level_shift, config.scatter, self.mips.len());
+        let mut accumulated = weights[self.mips.len() - 1];
         for mip_index in (1..self.mips.len()).rev() {
+            // The source already holds the weighted mean of all coarser levels.
+            let total = accumulated + weights[mip_index - 1];
+            let blend = if total > 0.0 { accumulated / total } else { 0.0 };
+            accumulated = total;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bloom_upsample"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -63,6 +78,12 @@ impl BloomResources {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.upsample_pipeline);
+            pass.set_blend_constant(wgpu::Color {
+                r: blend as f64,
+                g: blend as f64,
+                b: blend as f64,
+                a: 1.0,
+            });
             pass.set_bind_group(0, &self.mip_bind_groups[mip_index], &[]);
             pass.draw(0..3, 0..1);
         }
@@ -78,7 +99,10 @@ pub fn build(
 ) -> BloomResources {
     let base_width = (width / 2).max(1);
     let base_height = (height / 2).max(1);
-    let mip_count = mip_count(base_width, base_height);
+    // A doubling of render height moves each blur radius one mip coarser.
+    let level_shift = (height.max(1) as f32 / 1080.0).log2().min(2.0);
+    let requested = (REFERENCE_LEVELS as f32 + level_shift.ceil()).max(1.0) as u32;
+    let mip_count = requested.min(base_width.max(base_height).ilog2() + 1);
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("bloom_mip_chain"),
@@ -173,6 +197,8 @@ pub fn build(
         immediate_size: 0,
     });
 
+    let prefilter_pipeline =
+        create_bloom_pipeline(device, &pipeline_layout, &shader, "fs_prefilter", format, None);
     let downsample_pipeline =
         create_bloom_pipeline(device, &pipeline_layout, &shader, "fs_downsample", format, None);
     let upsample_pipeline = create_bloom_pipeline(
@@ -183,8 +209,8 @@ pub fn build(
         format,
         Some(wgpu::BlendState {
             color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
+                src_factor: wgpu::BlendFactor::Constant,
+                dst_factor: wgpu::BlendFactor::OneMinusConstant,
                 operation: wgpu::BlendOperation::Add,
             },
             alpha: wgpu::BlendComponent::REPLACE,
@@ -198,6 +224,8 @@ pub fn build(
         source_bind_group,
         mip_bind_groups,
         mips,
+        level_shift,
+        prefilter_pipeline,
         downsample_pipeline,
         upsample_pipeline,
     }
@@ -264,16 +292,18 @@ fn create_bloom_pipeline(
     })
 }
 
-fn mip_count(width: u32, height: u32) -> u32 {
-    let mut count = 1;
-    let mut w = width;
-    let mut h = height;
-
-    while count < MAX_BLOOM_MIPS && (w > 1 || h > 1) {
-        w = (w / 2).max(1);
-        h = (h / 2).max(1);
-        count += 1;
+fn level_weights(shift: f32, scatter: f32, count: usize) -> [f32; MAX_BLOOM_MIPS] {
+    let mut weights = [0.0; MAX_BLOOM_MIPS];
+    let mut weight = 1.0;
+    let scatter = scatter.clamp(0.0, 1.0);
+    for level in 0..REFERENCE_LEVELS {
+        // Split fractional shifts between adjacent mips to avoid jumps on resize.
+        let position = (level as f32 + shift).clamp(0.0, (count - 1) as f32);
+        let lower = position.floor() as usize;
+        let upper = position.ceil() as usize;
+        weights[lower] += weight * (1.0 - position.fract());
+        weights[upper] += weight * position.fract();
+        weight *= scatter;
     }
-
-    count
+    weights
 }

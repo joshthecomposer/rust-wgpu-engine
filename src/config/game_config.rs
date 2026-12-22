@@ -1,6 +1,24 @@
 use crate::{config::Config, enums_types::FxaaLevels};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct BloomConfig {
+    pub intensity: f32,
+    pub scatter: f32,
+    pub firefly_suppression: bool,
+}
+
+impl Default for BloomConfig {
+    fn default() -> Self {
+        Self {
+            intensity: 0.3,
+            scatter: 0.65,
+            firefly_suppression: true,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, Debug)]
 pub struct GameConfig {
     pub game_title: String,
@@ -16,6 +34,8 @@ pub struct GameConfig {
     pub render_gizmos: bool,
     #[serde(default)]
     pub shadow_debug: bool,
+    #[serde(default)]
+    pub bloom: BloomConfig,
     pub msaa_level: i32,
     pub fxaa_level: FxaaLevels,
     pub font_family: String,
@@ -39,6 +59,7 @@ impl Default for GameConfig {
             fps_counter: true,
             render_gizmos: false,
             shadow_debug: false,
+            bloom: BloomConfig::default(),
             msaa_level: 16,
             fxaa_level: FxaaLevels::Off,
             font_family: "Weiholmir".to_string(),

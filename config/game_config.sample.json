@@ -11,6 +11,11 @@
   "fps_counter": true,
   "render_gizmos": false,
   "shadow_debug": false,
+  "bloom": {
+    "intensity": 0.3,
+    "scatter": 0.65,
+    "firefly_suppression": true
+  },
   "msaa_level": 4,
   "fxaa_level": "Off",
   "font_family": "Weiholmir",

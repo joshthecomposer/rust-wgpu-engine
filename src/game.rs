@@ -91,6 +91,7 @@ impl Game {
         let mut renderer =
             Renderer::new(window, CameraUniform::new(), DirLightUniform::new()).await;
         renderer.render_gizmos = config.render_gizmos;
+        renderer.bloom_config = config.bloom;
 
         let rdr_ctx = RenderContext {
             device: &renderer.device,

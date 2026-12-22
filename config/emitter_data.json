@@ -10,14 +10,14 @@
       "up_speed": [-0.35, 0.45],
       "particle_lifetime": [0.14, 0.3],
       "colors": [
-        [7.0, 0.015, 0.01, 1.0],
-        [9.0, 0.08, 0.025, 1.0]
+        [7.0, 0.5, 0.5, 1.0],
+        [9.0, 0.5, 0.5, 1.0]
       ],
       "texture_path": "resources/textures/particles/round.png",
       "texture_has_alpha": false,
       "base_alpha": [0.75, 1.0],
       "alpha_multiplier": 0.0,
-      "alpha_power": 1.5,
+      "alpha_power": 3.0,
       "base_scale": [0.32, 0.58],
       "scale_multiplier": 0.05,
       "scale_power": 1.0,
@@ -33,8 +33,8 @@
       "up_speed": [-0.25, 0.35],
       "particle_lifetime": [0.5, 0.95],
       "colors": [
-        [7.0, 0.015, 0.01, 1.0],
-        [9.0, 0.08, 0.025, 1.0]
+        [7.0, 1.0, 1.0, 1.0],
+        [9.0, 1.0, 1.0, 1.0]
       ],
       "texture_path": "resources/textures/particles/round.png",
       "texture_has_alpha": false,
