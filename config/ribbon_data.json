@@ -1,4 +1,12 @@
 {
+  "MeleeSwipe": {
+    "lifetime": 0.11,
+    "color": [1.0, 1.0, 1.0, 0.4],
+    "start_offset": 0.4,
+    "end_offset": 1.0,
+    "fade_power": 2.0,
+    "has_bloom": false
+  },
   "Spin2Win": {
     "lifetime": 0.18,
     "color": [1.0, 1.0, 1.0, 0.8],

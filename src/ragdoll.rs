@@ -57,11 +57,11 @@ impl JointProfile {
             )
         } else if role == Role::Thigh {
             (
-                [-110., -24., 35.],
-                [-32., 0., 32.],
-                [-18. * side, 5. * side, 52. * side],
-                22.,
-                20.,
+                [-75., -15., 25.],
+                [-20., 0., 20.],
+                [-10. * side, 3. * side, 25. * side],
+                35.,
+                30.,
             )
         } else if role == Role::Shoulder {
             (

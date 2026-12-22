@@ -37,7 +37,10 @@ use crate::{
     projectile_system::ProjectileController,
     sound::sound_manager::{ContinuousSound, OneShot, SoundManager},
     sparse_set::SparseSet,
-    state_machines::enemy::enemy_behavior_tree::{self, BehaviorTree},
+    state_machines::enemy::{
+        enemy_behavior_tree::{self, BehaviorTree},
+        EnemyProfile,
+    },
     util::constants::{GRAVITY, GROUP_PLAYER},
     wgpu_backend::model::Model,
     world::{ModelId, WorldAssets},
@@ -311,14 +314,9 @@ impl EntityManager {
                     None => {
                         // Only the equipped weapon drives the enemy's decisions.
                         if self.enemy_controllers.contains(parent_id) {
-                            let profile = match weapon.entity_type.as_str() {
-                                "OrcSword" => "orc_sword",
-                                "DoubleAxe" | "Dagger" => "melee",
-                                "FireStaff" | "IceStaff" | "Staff" => "ranged",
-                                other => panic!("Missing enemy behavior tree for {other}"),
-                            };
+                            let profile = EnemyProfile::for_weapon(&weapon.entity_type);
                             self.behavior_trees
-                                .insert(parent_id, BehaviorTree::new(profile));
+                                .insert(parent_id, BehaviorTree::new(profile.behavior_tree));
                         }
 
                         self.active_items.insert(

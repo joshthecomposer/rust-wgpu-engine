@@ -469,7 +469,7 @@
       "pickup_range": null
     },
     {
-      "entity_type": "Peasant1",
+      "entity_type": "psx_knight",
       "faction": "Player",
       "position": [
         43.612217,
@@ -699,32 +699,6 @@
       "level": 1,
       "name": null,
       "jump_height": 1.0,
-      "cleanup_timer": null,
-      "pickup_range": null
-    },
-    {
-      "entity_type": "FireStaff",
-      "faction": "Item",
-      "position": [
-        37.05801,
-        0.61933494,
-        48.58084
-      ],
-      "rotation": [
-        0.019995661,
-        -0.041876618,
-        0.7132988,
-        0.69932204
-      ],
-      "weapons": null,
-      "base_speed": null,
-      "health": null,
-      "max_health": null,
-      "mana": null,
-      "max_mana": null,
-      "level": null,
-      "name": null,
-      "jump_height": null,
       "cleanup_timer": null,
       "pickup_range": null
     }

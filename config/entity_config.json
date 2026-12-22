@@ -1227,6 +1227,317 @@
       "total_mass": 60.0,
       "root_bone": "Root"
     },
+    "psx_knight": {
+      "player_reaction": {
+        "stagger_seconds": 0.32,
+        "stagger_resistance_seconds": 0.65,
+        "attack_interrupt_through_frame": 4,
+        "roll_invulnerable_through_frame": 10
+      },
+      "stagger": {
+        "max_consecutive_staggers": 2,
+        "reset_time": 2.5,
+        "breakout_hyper_armor_duration": 1.0,
+        "dodge_chance": 0.85
+      },
+      "rot_correction": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "rigid_body_type": null,
+      "scale_correction": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "mesh_path": "resources/models/animated/psx_knight/mesh.txt",
+      "bone_path": "resources/models/animated/psx_knight/mesh.txt",
+      "animation_properties": [
+        {
+          "name": "Idle",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": null,
+          "reset_on_change": false,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Run",
+          "one_shots": {
+            "Footstep": [
+              5,
+              15
+            ]
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": null,
+          "reset_on_change": false,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Basic1",
+          "hyper_armor": null,
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              12,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 18,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": 15,
+          "damage_volume": null
+        },
+        {
+          "name": "Basic2",
+          "hyper_armor": [[10, 15]],
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              11,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 18,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": 15,
+          "damage_volume": null
+        },
+        {
+          "name": "Basic3",
+          "hyper_armor": [[10, 22]],
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              17,
+              20
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 38,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": 20,
+          "damage_volume": null
+        },
+        {
+          "name": "DashF",
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": 15,
+          "reset_on_change": true,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Block",
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": 5,
+          "interrupt_frame": 10,
+          "reset_on_change": true,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Freefall",
+          "one_shots": {
+            "Footstep": []
+          },
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": null,
+          "reset_on_change": true,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic1",
+          "hyper_armor": null,
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              8,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 16,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic2",
+          "hyper_armor": [[7, 15]],
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              8,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 17,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic3",
+          "hyper_armor": [[6, 21]],
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              12,
+              19
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 17,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Roll",
+          "hyper_armor": [[0, 29]],
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": 20,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Stagger",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": 20,
+          "reset_on_change": true,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "Spin2Win",
+          "weapon_trail": "Spin2Win",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": null,
+          "hold_frame": null,
+          "interrupt_frame": 20,
+          "reset_on_change": true,
+          "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": {
+            "shape": {
+              "shape": "Cylinder",
+              "r": 2.0,
+              "h": 0.8
+            },
+            "ticker": {
+              "tick_ttl": 0.25,
+              "tick_accumulator": 0.0
+            },
+            "damage_payload": {
+              "damage": 1.0,
+              "status_effects": [],
+              "knockback_power": 6.0
+            },
+            "offset": [
+              0.0,
+              0.8,
+              0.0
+            ]
+          }
+        },
+        {
+          "name": "Stabby",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              13,
+              16
+            ],
+            [
+              22,
+              24
+            ],
+            [
+              30,
+              32
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 31,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        }
+      ],
+      "item_bones": {
+        "rh": "RH_WeapAnchor",
+        "lh": ""
+      },
+      "aggro_range": 10.0,
+      "pickup_range": null,
+      "hitbox": {
+        "shape": "Pill",
+        "r": 0.25,
+        "h": 1.8
+      },
+      "total_mass": 60.0,
+      "root_bone": "Root"
+    },
     "FireStaff": {
       "rot_correction": [
         0.0,

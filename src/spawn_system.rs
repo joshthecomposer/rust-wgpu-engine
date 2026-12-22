@@ -8,10 +8,11 @@ use rapier3d::prelude::{Group, InteractionGroups, QueryFilter, Ray};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    config::{weapon_anim_map, world_data::EntityInstance, Config},
+    config::{world_data::EntityInstance, Config},
     debug::gizmos::Dimension,
     entity_manager::EntityManager,
     physics::PhysicsState,
+    state_machines::enemy::EnemyProfile,
     util::constants::GROUP_TERRAIN,
 };
 
@@ -92,11 +93,12 @@ impl SpawnManager {
                         &ws[i]
                     } else {
                         &enemy_weapon_types[em.rng.random_range(0..enemy_weapon_types.len())]
-                            .to_string()
                     };
 
                     let instance = EntityInstance {
-                        entity_type: "Peasant1".to_string(),
+                        entity_type: EnemyProfile::for_weapon(weapon_type)
+                            .entity_type
+                            .to_string(),
                         position: point,
                         faction: Some("Enemy".to_string()),
                         rotation: Quat::IDENTITY,
@@ -118,7 +120,7 @@ impl SpawnManager {
                             pickup_range: None,
                         }]),
                         base_speed: Some(3.5),
-                        health: Some(round_data.health_override.unwrap_or(15.0)),
+                        health: Some(round_data.health_override.unwrap_or(5.0)),
                         max_health: round_data.health_override,
                         mana: None,
                         max_mana: None,

@@ -138,18 +138,27 @@ pub fn update(
 
         let anim = animator.get_next_animation().unwrap();
 
-        if let Some(weapon) = em.active_items.get(id).and_then(|items| items.right_hand) {
-            queue_weapon_effects(&anim.weapon_effects, weapon, cmds);
-        }
-
+        let mut swing_active = false;
         if let Some(active_range_list) = &anim.hurtbox_activation {
             for fa in active_range_list {
-                if fa.segment_range.contains(&anim.current_segment.get()) {
-                    if !fa.triggered.get() {
-                        fa.triggered.set(true);
-                    }
-                } else {
-                    fa.triggered.set(false);
+                let active = fa.segment_range.contains(&anim.current_segment.get());
+                fa.triggered.set(active);
+                swing_active |= active;
+            }
+        }
+
+        if let Some(weapon) = em.active_items.get(id).and_then(|items| items.right_hand) {
+            queue_weapon_effects(&anim.weapon_effects, weapon, cmds);
+            if swing_active && anim.weapon_effects.weapon_trail.is_none() {
+                if let Some(name) = em
+                    .weapon_helper
+                    .get(weapon)
+                    .and_then(|helper| helper.basic_trail_for(&animator.next_animation))
+                {
+                    cmds.ribbons.push(RibbonCmd {
+                        weapon,
+                        name: name.to_owned(),
+                    });
                 }
             }
         }
