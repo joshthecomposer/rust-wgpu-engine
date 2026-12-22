@@ -75,7 +75,6 @@ $assetRoots = @(
     "resources\shaders",
     "resources\models\static",
     "resources\models\animated",
-    "resources\textures",
     "resources\fonts",
     "resources\ui"
 )
@@ -90,6 +89,16 @@ foreach ($root in $assetRoots) {
     New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
     Copy-Item $source $destination -Recurse -Force
 }
+
+# Only the brush used by config/emitter_data.json belongs in the web preload.
+$textures = Join-Path $repoRoot "resources\textures"
+$destTextures = Join-Path $distDir "resources\textures"
+$destBrushes = Join-Path $destTextures "brushes"
+New-Item -ItemType Directory -Force $destBrushes | Out-Null
+Get-ChildItem -LiteralPath $textures -Force |
+    Where-Object { $_.Name -ne "brushes" } |
+    Copy-Item -Destination $destTextures -Recurse -Force
+Copy-Item (Join-Path $textures "brushes\820.jpg") $destBrushes -Force
 
 $configFiles = Get-ChildItem -Path (Join-Path $repoRoot "config") -Filter "*.json" -File
 # Includes emitter_data.json (ParticleSystem presets) and game_config.json for wasm.

@@ -24,7 +24,6 @@ ASSET_ROOTS=(
   resources/shaders
   resources/models/static
   resources/models/animated
-  resources/textures
   resources/fonts
   resources/ui
 )
@@ -34,6 +33,15 @@ for root in "${ASSET_ROOTS[@]}"; do
     cp -r "$root/." "dist/$root/"
   fi
 done
+
+# Only the brush used by config/emitter_data.json belongs in the web preload.
+mkdir -p dist/resources/textures/brushes
+for texture in resources/textures/*; do
+  if [ "$texture" != resources/textures/brushes ]; then
+    cp -r "$texture" dist/resources/textures/
+  fi
+done
+cp resources/textures/brushes/820.jpg dist/resources/textures/brushes/
 
 mkdir -p dist/config
 shopt -s nullglob
