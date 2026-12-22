@@ -1621,29 +1621,11 @@ impl EntityManager {
                 let distance = (weapon_trans.position - player_pos).length();
 
                 if distance <= pickup_range {
+                    self.drop_active_items(player_id);
                     self.owners.insert(weapon_id, player_id);
 
                     // remove cleanup timer so it doesn't despawn
                     self.cleanup_timer.remove(weapon_id);
-
-                    // equip the weapon immediately (similar to populate_inventory logic)
-                    // unequip current weapon if any
-                    if let Some(active) = self.active_items.get(player_id) {
-                        if let Some(current_weapon) = active.right_hand {
-                            // move current weapon to inventory and mark as unequipped
-                            self.is_equipped.remove(current_weapon);
-                            match self.inventories.get_mut(player_id) {
-                                Some(inv) => {
-                                    if !inv.contains(&current_weapon) {
-                                        inv.push(current_weapon);
-                                    }
-                                }
-                                None => {
-                                    self.inventories.insert(player_id, vec![current_weapon]);
-                                }
-                            }
-                        }
-                    }
 
                     // equip the new weapon
                     self.active_items.insert(

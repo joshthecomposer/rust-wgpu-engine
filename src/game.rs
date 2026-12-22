@@ -504,6 +504,7 @@ impl Game {
                     KeyEvent {
                         physical_key,
                         state,
+                        repeat,
                         ..
                     },
                 ..
@@ -550,7 +551,7 @@ impl Game {
                             };
                         }
 
-                        if keycode == KeyCode::KeyG && *state == ElementState::Pressed {
+                        if keycode == KeyCode::KeyG && *state == ElementState::Pressed && !*repeat {
                             self.world.ecs.try_pickup_weapon(&mut self.physics);
                         }
                     }
