@@ -16,7 +16,7 @@ pub fn update(em: &mut EntityManager, ps: &mut PhysicsState) {
 
         let anim_has_damage_volume = em.animation_to_damage_volume.contains_key(&anim_type);
 
-        if anim_has_damage_volume {
+        if anim_has_damage_volume && !em.ragdolls.contains(source_id) {
             let has_active_damage_volume = em
                 .damage_volumes
                 .iter()

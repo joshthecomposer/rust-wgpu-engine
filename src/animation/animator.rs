@@ -12,6 +12,9 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct Animator {
+    pub rig: std::sync::Arc<super::humanoid::HumanoidRig>,
+    pub(super) foot_ik: super::foot_ik::State,
+    pub upper_body_layer: super::upper_body_layer::UpperBodyLayer,
     pub current_animation: AnimationType,
     pub next_animation: AnimationType,
     pub animations: HashMap<AnimationType, Animation>,
@@ -23,6 +26,9 @@ pub struct Animator {
 impl Animator {
     pub fn new() -> Self {
         Self {
+            rig: Default::default(),
+            foot_ik: Default::default(),
+            upper_body_layer: Default::default(),
             current_animation: AnimationType::Idle,
             next_animation: AnimationType::Idle,
             animations: HashMap::new(),
@@ -80,15 +86,29 @@ impl Animator {
         // a different animation source and must not be compared.
         self.root_motion_state.use_source(None);
 
+        // Returning from an attack to an already playing jump must keep its clock.
+        if self.upper_body_layer.air_base != Some(input) {
+            self.reset_clip_on_change(input);
+        }
+    }
+
+    pub fn reset_clip_on_change(&mut self, input: AnimationType) {
         if let Some(anim) = self.animations.get_mut(&input) {
             if anim.reset_on_change {
                 anim.current_time = 0.0;
+                if input == AnimationType::Jump {
+                    anim.current_segment.set(0);
+                }
             }
         }
     }
 
     pub fn update(&mut self, skellington: &mut Bone, dt: f32) {
+        self.foot_ik.fresh_idle = false;
         self.root_motion_state.begin_frame();
+        if self.update_upper_body_layer(skellington, dt) {
+            return;
+        }
 
         if self.current_animation == AnimationType::Death {
             if let Some(anim) = self.animations.get(&AnimationType::Death) {
@@ -119,10 +139,13 @@ impl Animator {
                     curr_key,
                     next_key,
                     &mut self.root_motion_state,
+                    None,
                 );
             }
         } else if let Some(current) = self.animations.get_mut(&curr_key) {
-            current.update_single(skellington, dt, curr_key, &mut self.root_motion_state);
+            self.foot_ik.fresh_idle =
+                current.update_single(skellington, dt, curr_key, &mut self.root_motion_state)
+                    && curr_key == AnimationType::Idle;
         }
     }
 
@@ -172,13 +195,48 @@ impl RootMotionState {
         }
     }
 
-    pub fn sample_root(&mut self, authored_root_pos: Vec3) {
+    pub fn sample_root(
+        &mut self,
+        authored_root_pos: Vec3,
+        loop_displacement: Vec3,
+        loops_crossed: u32,
+    ) {
         if let Some(last) = self.last_root_pos {
-            let mut delta = authored_root_pos - last;
+            // Root tracks restart at their authored first position when a clip
+            // loops. Add one full clip displacement per crossed loop so the
+            // sampled position remains continuous across that wrap.
+            let unwrapped_root_pos = authored_root_pos + loop_displacement * loops_crossed as f32;
+            let mut delta = unwrapped_root_pos - last;
             delta.y = 0.0;
             self.frame_root_delta += delta;
         }
 
         self.last_root_pos = Some(authored_root_pos);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RootMotionState;
+    use glam::Vec3;
+
+    #[test]
+    fn root_motion_delta_stays_continuous_across_loop() {
+        let mut state = RootMotionState {
+            root_bone: "root".to_string(),
+            last_root_pos: None,
+            frame_root_delta: Vec3::ZERO,
+            active_source: None,
+        };
+        let cycle_displacement = Vec3::new(0.0, 0.0, 10.0);
+
+        state.sample_root(Vec3::ZERO, cycle_displacement, 0);
+        state.begin_frame();
+        state.sample_root(Vec3::new(0.0, 2.0, 9.0), cycle_displacement, 0);
+        assert_eq!(state.frame_root_delta, Vec3::new(0.0, 0.0, 9.0));
+
+        state.begin_frame();
+        state.sample_root(Vec3::new(0.0, 3.0, 1.0), cycle_displacement, 1);
+        assert_eq!(state.frame_root_delta, Vec3::new(0.0, 0.0, 2.0));
     }
 }

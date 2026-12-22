@@ -29,6 +29,19 @@ pub fn combat_state_machine(
         return;
     };
 
+    let intent = LocoIntent::build_loco_intent(input);
+    let layered = animator.playing_upper_body_layer();
+    let air_base = animator.upper_body_layer.air_base.filter(|_| layered);
+    if layered && air_base.is_none() {
+        animator.upper_body_layer.moving = !intent.is_zero();
+        cmds.loco.push(crate::command_buffer::LocoCmd {
+            target: player_id,
+            intent,
+            allow_trans: true,
+            allow_rot: true,
+            space: LocoSpace::Camera,
+        });
+    }
     let Some(anim) = animator.get_next_animation() else {
         eprintln!("Anim not found!");
         return;
@@ -36,8 +49,9 @@ pub fn combat_state_machine(
 
     let anim_name = animator.next_animation;
 
-    let action = ctrl.queued_action;
-    let intent = LocoIntent::build_loco_intent(input);
+    let action = ctrl.queued_action.filter(|a| {
+        air_base.is_none() || (a.action == BASIC && !animator.upper_body_layer.disabled)
+    });
 
     ctrl.combat_time += dt;
 
@@ -58,12 +72,12 @@ pub fn combat_state_machine(
             return;
         }
 
-        if try_exit_combat_to_loco(ctrl, cmds, player_id, weap_id, &intent) {
+        if air_base.is_none() && try_exit_combat_to_loco(ctrl, cmds, player_id, weap_id, &intent) {
             return;
         }
     }
 
-    if try_reset_to_loco(player_id, weap_id, anim, ctrl, cmds) {
+    if try_reset_to_loco(player_id, weap_id, anim, ctrl, cmds, air_base) || layered {
         return;
     } else {
         if anim_name == AnimationType::Spin2Win {
@@ -179,10 +193,13 @@ pub fn try_reset_to_loco(
     anim: &Animation,
     ctrl: &mut PlayerController,
     cmds: &mut CommandBuffer,
+    air_base: Option<AnimationType>,
 ) -> bool {
     if anim.current_time >= anim.duration - ANIMATION_EPSILON {
-        cmds.next_anim(player_id, AnimationType::Idle, None);
-        ctrl.loco_state = LocoState::Idle;
+        cmds.next_anim(player_id, air_base.unwrap_or(AnimationType::Idle), None);
+        if air_base.is_none() {
+            ctrl.loco_state = LocoState::Idle;
+        }
         ctrl.combat_state = None;
         ctrl.combat_time = 0.0;
         ctrl.control_state = ControlState::Player;

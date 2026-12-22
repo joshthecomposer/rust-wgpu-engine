@@ -337,7 +337,7 @@
           "hold_frame": null,
           "interrupt_frame": null,
           "reset_on_change": false,
-          "do_root_motion": false,
+          "do_root_motion": true,
           "projectile_frame": null,
           "damage_volume": null
         },
@@ -345,8 +345,8 @@
           "name": "Run",
           "one_shots": {
             "Footstep": [
-              5,
-              14
+              4,
+              13
             ]
           },
           "continuous_sounds": [],
@@ -355,6 +355,57 @@
           "interrupt_frame": null,
           "reset_on_change": false,
           "do_root_motion": false,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic1",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              10,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 16,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic2",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              10,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 16,
+          "reset_on_change": true,
+          "do_root_motion": true,
+          "projectile_frame": null,
+          "damage_volume": null
+        },
+        {
+          "name": "OSBasic3",
+          "one_shots": {},
+          "continuous_sounds": [],
+          "hurtbox_activation": [
+            [
+              10,
+              15
+            ]
+          ],
+          "hold_frame": null,
+          "interrupt_frame": 25,
+          "reset_on_change": true,
+          "do_root_motion": true,
           "projectile_frame": null,
           "damage_volume": null
         }
@@ -371,7 +422,7 @@
         "h": 1.8
       },
       "total_mass": 60.0,
-      "root_bone": null
+      "root_bone": "pelvis"
     },
     "GoldGrass01": {
       "rot_correction": [
@@ -509,7 +560,7 @@
           "hold_frame": null,
           "interrupt_frame": null,
           "reset_on_change": false,
-          "do_root_motion": false,
+          "do_root_motion": true,
           "projectile_frame": null,
           "damage_volume": null
         },
@@ -580,6 +631,22 @@
         "shape": "Cylinder",
         "r": 32.0,
         "h": 500.0
+      },
+      "total_mass": null,
+      "root_bone": null
+    },
+    "Dagger": {
+      "rot_correction": [0.0, 0.0, 0.0, 1.0],
+      "rigid_body_type": null,
+      "scale_correction": [1.0, 1.0, 1.0],
+      "mesh_path": "resources/models/static/weapons/dagger.txt",
+      "bone_path": null,
+      "animation_properties": null,
+      "item_bones": null,
+      "aggro_range": null,
+      "pickup_range": null,
+      "hitbox": {
+        "shape": "BoundingBox"
       },
       "total_mass": null,
       "root_bone": null

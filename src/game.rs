@@ -319,6 +319,7 @@ impl Game {
                     _ => (),
                 }
 
+                crate::ragdoll::activate(&mut self.world.ecs, &mut self.physics);
                 self.world.spawn_manager.update(
                     &mut self.world.ecs,
                     &mut self.physics,
@@ -384,12 +385,24 @@ impl Game {
                 self.physics
                     .evaluate_commands(&mut self.world.ecs, &mut self.command_buffer);
 
+                crate::ragdoll::apply_joint_resistance(&self.world.ecs, &mut self.physics);
                 self.physics.step();
 
                 physics::sync_transforms_from_physics(&mut self.world.ecs, &self.physics);
                 physics::sync_collider_transforms_with_physics(
                     &mut self.world.ecs,
                     &mut self.physics,
+                );
+                crate::ragdoll::update(
+                    &mut self.world.ecs,
+                    &self.physics,
+                    &mut self.command_buffer,
+                    self.time.fixed_dt,
+                );
+                crate::animation::foot_ik::update(
+                    &mut self.world.ecs,
+                    &self.physics,
+                    self.time.fixed_dt,
                 );
                 physics::push_weapon_kinematics_from_bones(&mut self.world.ecs, &mut self.physics);
             }

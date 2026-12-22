@@ -38,6 +38,10 @@ fn orphaned_items_pass(em: &mut EntityManager, ps: &mut PhysicsState) {
             let col = ps.collider_set.get_mut(ph.collider).unwrap();
 
             if wrb.body_type() != RigidBodyType::Dynamic {
+                // The last hand pose was queued after the previous physics step.
+                if wrb.is_kinematic() {
+                    wrb.set_position(*wrb.next_position(), false);
+                }
                 wrb.set_body_type(RigidBodyType::Dynamic, true);
                 wrb.set_gravity_scale(1.0, true);
                 wrb.enable_ccd(false);

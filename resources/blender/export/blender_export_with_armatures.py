@@ -1,4 +1,5 @@
 import bpy
+import math
 import mathutils
 from bpy_extras.io_utils import axis_conversion
 from pathlib import Path
@@ -61,6 +62,9 @@ def write_skeleton_and_anims(f, armature, mesh_obj):
     pose_bones = armature.pose.bones
     bones = list(pose_bones)                       # <-- use POSE order
     name_to_index = {b.name: i for i, b in enumerate(bones)}
+    animation_data = armature.animation_data_create()
+    original_action = animation_data.action
+    original_use_nla = animation_data.use_nla
 
     f.write("\nSKELETON_DATA ####################################\n\n")
     f.write(f"BONECOUNT: {len(bones)}\n")
@@ -84,24 +88,47 @@ def write_skeleton_and_anims(f, armature, mesh_obj):
 
         # --- Animations (identical logic to working exporter) ---
         f.write("\nANIMATION_DATA ####################################\n\n")
-        fps = bpy.context.scene.render.fps
+        scene = bpy.context.scene
+        fps = scene.render.fps / scene.render.fps_base
         f.write(f"FPS: {fps}\n")
 
-        current_frame = bpy.context.scene.frame_current
+        current_frame = scene.frame_current
         try:
-            for action in bpy.data.actions:
-                armature.animation_data.action = action
-                if not armature.animation_data or not armature.animation_data.action:
+            # Assigning an action does not disable the NLA stack. Isolate each
+            # action so unrelated NLA tracks cannot contaminate exported poses.
+            animation_data.use_nla = False
+
+            for action in list(bpy.data.actions):
+                animation_data.action = action
+                bpy.context.view_layer.update()
+                if animation_data.action is None:
                     continue
 
-                fs = int(action.frame_range[0]); fe = int(action.frame_range[1])
+                fs = math.floor(action.frame_range[0])
+                fe = math.ceil(action.frame_range[1])
                 duration = (fe - fs) / fps
                 f.write(f"ANIMATION_NAME: {action.name}\n")
                 f.write(f"DURATION: {duration:.5f}\n\n")
 
+                # Object-level animation is not part of pbone.matrix. Measure the
+                # armature object's travel relative to this action's first frame
+                # and fold it into the top-level root bone exported below.
+                scene.frame_set(fs)
+                bpy.context.view_layer.update()
+                action_start_world = armature.matrix_world.copy()
+
                 for frame in range(fs, fe + 1):
-                    bpy.context.scene.frame_set(frame)
-                    t = frame / fps
+                    scene.frame_set(frame)
+                    bpy.context.view_layer.update()
+
+                    object_delta = (
+                        C
+                        @ action_start_world.inverted_safe()
+                        @ armature.matrix_world
+                        @ C_inv
+                    )
+
+                    t = (frame - fs) / fps
                     f.write(f"KEYFRAME: {frame}\n")
                     f.write(f"TIMESTAMP: {t:.5f}\n")
 
@@ -109,6 +136,12 @@ def write_skeleton_and_anims(f, armature, mesh_obj):
                         pbone = pose_bones[pb.name]
                         parent_matrix = pbone.parent.matrix if pbone.parent else mathutils.Matrix.Identity(4)
                         local_matrix = parent_matrix.inverted_safe() @ pbone.matrix
+
+                        # Preserve any translation/rotation/scale authored on the
+                        # armature object by folding its per-action relative
+                        # transform into each top-level root bone.
+                        if pbone.parent is None:
+                            local_matrix = object_delta @ local_matrix
 
                         pos = local_matrix.translation
                         rot = local_matrix.to_quaternion()
@@ -119,8 +152,10 @@ def write_skeleton_and_anims(f, armature, mesh_obj):
                         f.write(f"{scl.x:.5f} {scl.y:.5f} {scl.z:.5f}\n\n")
                 f.write("\n")
         finally:
-            bpy.context.scene.frame_set(current_frame)
-            armature.animation_data.action = None
+            animation_data.action = original_action
+            animation_data.use_nla = original_use_nla
+            scene.frame_set(current_frame)
+            bpy.context.view_layer.update()
 
     finally:
         # Undo the temporary conversion so the .blend is unchanged
@@ -221,9 +256,7 @@ def write_mesh(f, mesh_obj, bone_index_of, diffuse_texture):
             f.write("\n")
 
         f.write(f"INDEX_COUNT: {len(indices)}\n")
-        for i in range(0, len(indices), 3):
-            if i+2 < len(indices):
-                f.write(f"{indices[i]} {indices[i+1]} {indices[i+2]} ")
+        f.write(" ".join(str(index) for index in indices))
         f.write("\n")
     finally:
         # Free evaluated mesh
@@ -237,7 +270,19 @@ def export_game_data(filepath, diffuse_texture):
             f.write("# WiseModel 0.0.1\n")
 
             armatures = [o for o in bpy.context.selected_objects if o.type == 'ARMATURE']
-            meshes    = [o for o in bpy.context.selected_objects if o.type == 'MESH']
+            meshes = [o for o in bpy.context.selected_objects if o.type == 'MESH']
+
+            # Headless exports and saved Blender files may have no active
+            # selection. Fall back only when the scene is unambiguous.
+            if not armatures:
+                candidates = [o for o in bpy.data.objects if o.type == 'ARMATURE']
+                if len(candidates) == 1:
+                    armatures = candidates
+            if not meshes:
+                candidates = [o for o in bpy.data.objects if o.type == 'MESH']
+                if len(candidates) == 1:
+                    meshes = candidates
+
             if not armatures or not meshes:
                 print("Select one armature and one mesh.")
                 return {'CANCELLED'}
@@ -256,17 +301,27 @@ def export_game_data(filepath, diffuse_texture):
         bpy.context.scene.frame_set(cur)
         
 def move_texture_file(diffuse_texture_path, parent_dir):
-    shutil.copy(diffuse_texture_path, parent_dir)
+    source = Path(diffuse_texture_path).resolve()
+    destination = (Path(parent_dir) / source.name).resolve()
+
+    if source == destination:
+        return
+
+    shutil.copy2(source, destination)
         
 # ===================================================
 # Output vars, CHANGE STUFF HERE
 # ===================================================
 # where is the texture file located currently
-diffuse_texture_path = Path(r"C:\Users\jdwis\OneDrive\Desktop\blue_noise.png")
+diffuse_texture_path = Path(
+    r"E:\Software_Dev\rust\rust-wgpu-engine\resources\models\animated\y_robot\people_texture_map.png"
+)
 # where should we put the mesh/armature
-output_mesh_path = Path(r"C:\Users\jdwis\OneDrive\Desktop\Output\no_ik_guy.txt")
+output_mesh_path = Path(
+    r"E:\Software_Dev\rust\rust-wgpu-engine\resources\models\animated\y_robot\y_robot_bc.txt"
+)
 # what should we name the texture file (it will go where the mesh goes)
-diffuse_texture_filename = "testtext.png"
+diffuse_texture_filename = "people_texture_map.png"
 # ===================================================
 # ===================================================
 

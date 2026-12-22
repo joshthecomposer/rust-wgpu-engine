@@ -10,6 +10,9 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
     let acmds = std::mem::take(&mut cmds.anim);
 
     for c in acmds {
+        if em.ragdolls.contains(c.target) {
+            continue;
+        }
         let Some(animator) = em.animators.get_mut(c.target) else {
             eprintln!("Tried to find an animator for an entity that did not have one...");
             continue;
@@ -115,6 +118,9 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
 
     for entry in em.skellingtons.iter_mut() {
         let id = entry.key();
+        if em.ragdolls.contains(id) {
+            continue;
+        }
         let animator = em.animators.get_mut(entry.key()).unwrap();
         let skellington = entry.value_mut();
 
@@ -154,9 +160,9 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
 
         let local_delta = animator.root_motion_state.frame_root_delta;
 
-        if local_delta != Vec3::ZERO {
+        if animator.root_motion_state.active_source.is_some() {
             let trans = em.transforms.get_mut(id).unwrap();
-            let world_delta = trans.rotation * local_delta;
+            let world_delta = trans.rotation * (trans.scale * local_delta);
 
             let vx = world_delta.x / dt;
             let vz = world_delta.z / dt;

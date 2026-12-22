@@ -47,6 +47,9 @@ fn resolve_melee_hits_for_source(
     ps: &PhysicsState,
     cmds: &mut CommandBuffer,
 ) {
+    if em.ragdolls.contains(source_id) {
+        return;
+    }
     let source_pill_handle = match em.physics_handles.get(source_id) {
         Some(ph) => ph.collider,
         None => {
@@ -254,6 +257,13 @@ fn resolve_damage_volume_hits(
     let (source, payload) = {
         let dv = em.damage_volumes.get_mut(dv_id).unwrap();
 
+        if dv
+            .source
+            .entity_id()
+            .is_some_and(|id| em.ragdolls.contains(id))
+        {
+            return;
+        }
         dv.ticker.tick_accumulator += dt;
 
         if dv.ticker.tick_accumulator < dv.ticker.tick_ttl {

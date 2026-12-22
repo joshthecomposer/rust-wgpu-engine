@@ -121,6 +121,7 @@ pub fn import_bone_data(
     }
 
     let mut animator = Animator::new();
+    animator.rig = crate::animation::humanoid::HumanoidRig::resolve(&bone).into();
     let mut ticks_per_second = 0.0;
 
     // THis assumes we always have ANIMATION_DATA after bone data.
@@ -276,6 +277,34 @@ pub fn import_bone_data(
                 track.scales.remove(0);
                 track.scale_timestamps.remove(0);
             }
+
+            // The exporter includes a frame-zero bind sample which is removed
+            // above. Rebase the retained keys so playback begins immediately
+            // instead of holding the first pose until its old timestamp.
+            if let Some(start) = track.position_timestamps.first().copied() {
+                for timestamp in &mut track.position_timestamps {
+                    *timestamp -= start;
+                }
+            }
+            if let Some(start) = track.rotation_timestamps.first().copied() {
+                for timestamp in &mut track.rotation_timestamps {
+                    *timestamp -= start;
+                }
+            }
+            if let Some(start) = track.scale_timestamps.first().copied() {
+                for timestamp in &mut track.scale_timestamps {
+                    *timestamp -= start;
+                }
+            }
+        }
+
+        let rebased_duration = animation
+            .bone_transforms
+            .iter()
+            .filter_map(|track| track.position_timestamps.last().copied())
+            .fold(0.0_f32, f32::max);
+        if rebased_duration > 0.0 {
+            animation.duration = rebased_duration;
         }
     }
 
@@ -360,6 +389,16 @@ pub fn import_model_data(file_path: &str, animation: &Animation, rdr_ctx: &Rende
                     bone_ids: [-1; MAX_BONE_INFLUENCE],
                     bone_weights: [0.0; MAX_BONE_INFLUENCE],
                 };
+
+                // Some exported meshes include a per-vertex color between the UV and skin
+                // weights. WGPU does not consume that color yet, but the line still has to be
+                // skipped or it is misread as bone names and every influence remains invalid.
+                if lines
+                    .peek()
+                    .is_some_and(|line| line.trim_start().starts_with("COLOR:"))
+                {
+                    lines.next();
+                }
 
                 let weight_parts: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
 

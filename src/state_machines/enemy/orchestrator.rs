@@ -1,18 +1,13 @@
-use glam::{Mat4, Quat, Vec3};
-use rapier3d::prelude::RigidBodyType;
+use glam::Quat;
 
 use crate::{
-    animation::animator::{self, Animator},
-    command_buffer::{
-        CommandBuffer, ImpulseKind, LocoCmd, LocoIntent, LocoSpace, PartCmd, PartKind, SoundCmd,
-        SoundKind,
-    },
+    command_buffer::{CommandBuffer, ImpulseKind, LocoCmd, LocoIntent, LocoSpace},
     entity_manager::EntityManager,
-    enums_types::{AnimationType, EnemyController, LifeState, SoundType},
+    enums_types::{AnimationType, LifeState},
     state_machines::enemy::enemy_behavior_tree::ActionKind,
 };
 
-pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
+pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
     let enemy_ids = em.get_ids_for_faction("Enemy");
 
     let player_id = em.get_player_id();
@@ -34,64 +29,13 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, dt: f32) {
             continue;
         };
 
-        // ==========================================
-        // Evaluate death stuff
-        // ==========================================
-
-        let skellington = em.skellingtons.get(eid).unwrap();
-        let trans = em.transforms.get(eid).unwrap();
-
-        let health = em.healths.get(eid).unwrap();
-
-        if *health <= 0.0 && !matches!(ctrl.life_state, LifeState::Dying | LifeState::Dead) {
+        if em.healths.get(eid).is_some_and(|h| *h <= 0.0) && ctrl.life_state == LifeState::Alive {
             ctrl.life_state = LifeState::Dying;
+            em.pending_deaths.push(eid);
         }
-
-        match ctrl.life_state {
-            LifeState::Alive => {}
-            LifeState::Dying => {
-                let Some(t) = em.transforms.get(eid) else {
-                    em.entity_trashcan.push(eid);
-                    continue;
-                };
-
-                let entity_world =
-                    glam::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
-
-                // Walk the full bone tree, not just the root's direct children.
-                let mut stack = Vec::new();
-
-                for bone in &skellington.children {
-                    stack.push(bone);
-                }
-
-                cmds.sound.push(SoundCmd {
-                    kind: SoundKind::Sound3d(SoundType::Bloop, trans.position),
-                });
-
-                while let Some(bone) = stack.pop() {
-                    let bone_world = entity_world * bone.global_transform;
-                    let pos = bone_world.w_axis.truncate();
-
-                    cmds.particles.push(PartCmd {
-                        name: "BodyPoof".to_string(),
-                        kind: PartKind::WorldOrigin(pos),
-                        direction: Vec3::Y,
-                    });
-
-                    for child in &bone.children {
-                        stack.push(child);
-                    }
-                }
-
-                em.entity_trashcan.push(eid);
-                continue;
-            }
-            LifeState::Dead => {
-                continue;
-            }
+        if ctrl.life_state != LifeState::Alive {
+            continue;
         }
-
         if ctrl.took_damage
             && !matches!(
                 anim_name,
