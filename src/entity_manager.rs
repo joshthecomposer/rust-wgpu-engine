@@ -76,6 +76,8 @@ pub struct EntityManager {
     pub factions: SparseSet<String>,
     pub entity_types: SparseSet<String>,
     pub model_ids: SparseSet<ModelId>,
+    pub uncut_grass: HashMap<usize, crate::grass::Parts>,
+    pub clippings: Vec<crate::grass::Clipping>,
     pub animators: SparseSet<Animator>,
     pub pending_deaths: Vec<usize>,
     pub ragdolls: SparseSet<crate::ragdoll::Active>,
@@ -174,6 +176,8 @@ impl EntityManager {
             factions: SparseSet::with_capacity(max_entities),
             entity_types: SparseSet::with_capacity(max_entities),
             model_ids: SparseSet::with_capacity(max_entities),
+            uncut_grass: HashMap::new(),
+            clippings: Vec::new(),
             animators: SparseSet::with_capacity(max_entities),
             skellingtons: SparseSet::with_capacity(max_entities),
             rotators: SparseSet::with_capacity(max_entities),
@@ -615,6 +619,9 @@ impl EntityManager {
 
         let model_id = assets.model_id(&instance.entity_type);
         self.model_ids.insert(parent_id, model_id);
+        if let Some(parts) = assets.grass_parts.get(&model_id) {
+            self.uncut_grass.insert(parent_id, *parts);
+        }
         let asset = assets.model(model_id);
 
         if let (Some(template), Some(anim_props)) =
@@ -1330,6 +1337,7 @@ impl EntityManager {
             self.factions.remove(id);
             self.entity_types.remove(id);
             self.model_ids.remove(id);
+            self.uncut_grass.remove(&id);
             self.animators.remove(id);
             self.skellingtons.remove(id);
             self.rotators.remove(id);
@@ -1464,15 +1472,29 @@ impl EntityManager {
         result
     }
 
-    pub fn static_batches(&self, hidden_model: Option<ModelId>) -> HashMap<ModelId, Vec<usize>> {
+    pub fn static_batches(
+        &self,
+        hidden_model: Option<ModelId>,
+    ) -> HashMap<ModelId, Vec<(&Transform, &Transform)>> {
         let mut batches = HashMap::new();
         for entry in self.model_ids.iter() {
             if Some(*entry.value()) != hidden_model && !self.skellingtons.contains(entry.key()) {
-                batches
-                    .entry(*entry.value())
-                    .or_insert_with(Vec::new)
-                    .push(entry.key());
+                let id = entry.key();
+                if let (Some(prev), Some(curr)) =
+                    (self.prev_transforms.get(id), self.transforms.get(id))
+                {
+                    batches
+                        .entry(*entry.value())
+                        .or_insert_with(Vec::new)
+                        .push((prev, curr));
+                }
             }
+        }
+        for piece in &self.clippings {
+            batches
+                .entry(piece.model)
+                .or_default()
+                .push((&piece.prev, &piece.curr));
         }
         batches
     }

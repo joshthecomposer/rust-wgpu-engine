@@ -106,6 +106,14 @@ fn resolve_melee_hits_for_source(
 
     let payload = payload_for_source_animation(em, source_id, 1.0);
 
+    if em
+        .entity_types
+        .get(active_weapon_id)
+        .is_some_and(|name| !name.ends_with("Staff"))
+    {
+        crate::grass::cut_melee(em, ps, active_weapon_id, source_id);
+    }
+
     for (c1, c2, i) in ps.narrow_phase.intersection_pairs_with(rh_w_col_handle) {
         if !i {
             continue;

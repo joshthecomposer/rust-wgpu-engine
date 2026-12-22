@@ -49,14 +49,10 @@ impl StaticModelResources {
         } else {
             assets.projectile_model_id()
         };
-        for (model_id, ids) in em.static_batches(hidden_model) {
+        for (model_id, transforms) in em.static_batches(hidden_model) {
             let model = &assets.model(model_id).model;
             let batch_start = scratch.len();
-            for id in ids {
-                let (Some(curr), Some(prev)) = (em.transforms.get(id), em.prev_transforms.get(id))
-                else {
-                    continue;
-                };
+            for (prev, curr) in transforms {
                 scratch.push(Transform::interpolated(prev, curr, alpha).to_instance_uniform());
             }
             let count = scratch.len() - batch_start;

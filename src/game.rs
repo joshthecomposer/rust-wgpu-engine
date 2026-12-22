@@ -390,6 +390,12 @@ impl Game {
 
                 physics::push_damage_volume_kinematics(&mut self.world.ecs, &mut self.physics);
 
+                crate::grass::update_clippings(
+                    &mut self.world.ecs,
+                    &self.physics,
+                    &self.assets,
+                    self.time.fixed_dt,
+                );
                 damage_resolution_system::update(
                     &mut self.world.ecs,
                     self.time.fixed_dt,
@@ -436,6 +442,7 @@ impl Game {
                 self.physics.step(&self.config.physics);
 
                 physics::sync_transforms_from_physics(&mut self.world.ecs, &self.physics);
+                crate::grass::cut_projectiles(&mut self.world.ecs, &self.physics);
                 physics::sync_collider_transforms_with_physics(
                     &mut self.world.ecs,
                     &mut self.physics,

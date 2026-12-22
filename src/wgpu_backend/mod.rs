@@ -3,6 +3,7 @@ pub mod cube_texture;
 pub mod data_loader;
 pub mod gizmo;
 pub mod material;
+pub mod mesh_slice;
 pub mod model;
 pub mod pipelines;
 pub mod render_context;

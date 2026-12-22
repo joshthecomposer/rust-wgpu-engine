@@ -8,6 +8,7 @@ mod debug;
 mod entity_manager;
 mod enums_types;
 mod game;
+mod grass;
 mod input;
 mod items;
 mod lights;
