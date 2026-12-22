@@ -1,10 +1,12 @@
 use glam::{Quat, Vec3};
 
 use crate::{
-    command_buffer::{AnimOp, CombCmd, CommandBuffer, ImpulseKind, PartCmd, PartKind, RibbonCmd},
+    command_buffer::{
+        AnimOp, CombCmd, CommandBuffer, ImpulseKind, PartCmd, PartKind, RibbonCmd, SoundCmd, SoundKind,
+    },
     config::entity_config::WeaponEffects,
     entity_manager::EntityManager,
-    enums_types::AnimationType,
+    enums_types::{AnimationType, SoundType},
 };
 
 pub fn update(
@@ -134,6 +136,10 @@ pub fn update(
         let skellington = entry.value_mut();
 
         let template = assets.animation(*em.model_ids.get(id).unwrap());
+        let previous_run = animator
+            .animations
+            .get(&AnimationType::Run)
+            .map(|run| run.current_segment.get());
         animator.update(skellington, &template.library, dt);
 
         let anim = animator.get_next_animation().unwrap();
@@ -163,21 +169,41 @@ pub fn update(
             }
         }
 
-        for os in anim.one_shots.iter() {
-            if anim.current_segment.get() == os.segment {
-                if !os.triggered.get() {
-                    let trans = em.transforms.get(id).unwrap();
-                    os.triggered.set(true);
-                    cmds.sound3d(os.sound_type.clone(), trans.position);
-                    // TODO: have the needed particle defined in the entity config
-                    cmds.particles.push(PartCmd {
-                        name: "DesertStep".to_string(),
-                        kind: PartKind::EntityOrigin(id),
-                        direction: glam::Vec3::ONE,
-                    });
+        // A masked swing owns the attack events while the legs keep running.
+        let layered_run = animator.playing_upper_body_layer()
+            && animator.current_animation == AnimationType::Run;
+        let legs = layered_run.then(|| (animator.get_current_animation().unwrap(), true));
+        let target = (anim, animator.next_animation == AnimationType::Run);
+        for (source, running) in std::iter::once(target).chain(legs) {
+            let current = source.current_segment.get();
+            for os in &source.one_shots {
+                let footstep = os.sound_type == SoundType::Footstep;
+                if running && layered_run && !footstep {
+                    continue;
                 }
-            } else {
-                os.triggered.set(false);
+                let fire = if footstep && running {
+                    crossed_segment(previous_run.unwrap_or(0), current, os.segment)
+                } else {
+                    let active = current == os.segment;
+                    let was_active = os.triggered.replace(active);
+                    active && !was_active
+                };
+                if !fire {
+                    continue;
+                }
+                let position = em.transforms.get(id).unwrap().position;
+                if footstep && em.factions.get(id).is_some_and(|f| f == "Player") {
+                    cmds.sound.push(SoundCmd {
+                        kind: SoundKind::PlayerFootstep(position),
+                    });
+                } else {
+                    cmds.sound3d(os.sound_type.clone(), position);
+                }
+                cmds.particles.push(PartCmd {
+                    name: "DesertStep".to_string(),
+                    kind: PartKind::EntityOrigin(id),
+                    direction: glam::Vec3::ONE,
+                });
             }
         }
 
@@ -195,6 +221,15 @@ pub fn update(
                 cmds.set_linvel(id, ImpulseKind::Action, Vec3::new(vx, 0.0, vz));
             }
         }
+    }
+}
+
+// Include markers skipped by the tick, including across a run loop.
+fn crossed_segment(previous: u32, current: u32, marker: u32) -> bool {
+    if current < previous {
+        marker > previous || marker <= current
+    } else {
+        previous < marker && marker <= current
     }
 }
 

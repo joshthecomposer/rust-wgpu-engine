@@ -1,7 +1,6 @@
 (function () {
   const STUDIO_INIT_NORMAL = 0;
   const FMOD_INIT_NORMAL = 0;
-  const FMOD_INIT_3D_RIGHTHANDED = 0x10;
   const STUDIO_LOAD_BANK_NORMAL = 0;
   const STUDIO_STOP_IMMEDIATE = 1;
 
@@ -79,10 +78,17 @@
       return;
     }
     studio = outSys.val;
+    const core = {};
+    const result = studio.getCoreSystem(core);
+    if (result === 0) {
+      checkFmodResult(core.val.setSoftwareChannels(config.channels), "setSoftwareChannels");
+    } else {
+      checkFmodResult(result, "getCoreSystem");
+    }
     const ir = studio.initialize(
-      512,
+      config.channels,
       STUDIO_INIT_NORMAL,
-      FMOD_INIT_NORMAL | FMOD_INIT_3D_RIGHTHANDED,
+      FMOD_INIT_NORMAL, // Rust already converts to FMOD's default left-handed space.
       null
     );
     if (ir !== 0) {
@@ -256,7 +262,7 @@
      * @param {number} y
      * @param {number} z  already converted to FMOD space from Rust
      */
-    play3d(soundKey, x, y, z) {
+    play3d(soundKey, x, y, z, playerStep) {
       if (!studio) return;
       const desc = descriptions.get(soundKey);
       if (!desc) {
@@ -273,7 +279,14 @@
         { x: 0, y: 1, z: 0 }
       );
       inst.set3DAttributes(attrs);
-      if (inst.start() !== 0) return;
+      if (playerStep) {
+        const FMOD = globalThis.__LearnOpenglFmodFMOD;
+        checkFmodResult(
+          inst.setProperty(FMOD.STUDIO_EVENT_PROPERTY_CHANNELPRIORITY, 0),
+          "player footstep priority"
+        );
+      }
+      checkFmodResult(inst.start(), "play3d");
       inst.release();
     },
 

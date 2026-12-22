@@ -46,7 +46,12 @@ pub fn player_state_orchestrator(
     // A grounded evade takes priority even during hitstun or a committed attack.
     let rolling = animator.next_animation == AnimationType::Roll;
     let roll = animator.animations.get(&AnimationType::Roll);
-    if input.lshift_just_pressed()
+    let grounded = em
+        .grounded_states
+        .get(player_id)
+        .is_some_and(|gs| gs.is_grounded);
+    let start_roll = grounded
+        && input.lshift_just_pressed()
         && roll.is_some_and(|clip| {
             !rolling
                 || clip.can_interrupt()
@@ -54,12 +59,34 @@ pub fn player_state_orchestrator(
                     .reaction
                     .roll_restart_frame
                     .is_some_and(|frame| clip.current_segment.get() >= frame)
-        })
-        && em
-            .grounded_states
-            .get(player_id)
-            .is_some_and(|gs| gs.is_grounded)
-    {
+        });
+
+    // Ready skills can break hitstun, a basic swing or a held block. Keep the
+    // normal input buffer while a roll or another skill is committed.
+    let start_skill = !start_roll
+        && grounded
+        && !rolling
+        && ctrl.control_state != ControlState::Locked
+        && matches!(
+            ctrl.combat_state,
+            None | Some(CombatState::Basic | CombatState::Defensive)
+        )
+        && skill_just_pressed(input).is_some_and(|skill| {
+            let Some(weapon) = weap_id else { return false };
+            let Some(abilities) = em.weapon_abilities.get_mut(weapon) else {
+                return false;
+            };
+            transition_to_combat(
+                player_id,
+                ctrl,
+                cmds,
+                skill,
+                weapon,
+                abilities,
+                &em.abilities_config,
+            )
+        });
+    if start_roll || start_skill {
         animator.cancel_upper_body_layer();
         if let Some(block) = animator.animations.get_mut(&AnimationType::Block) {
             block.do_hold = false;
@@ -71,12 +98,15 @@ pub fn player_state_orchestrator(
         em.knockbacks.remove(player_id);
         ctrl.stagger_remaining = 0.0;
         ctrl.queued_action = None;
-        ctrl.control_state = ControlState::Combat;
-        ctrl.combat_state = Some(CombatState::Evade);
         ctrl.combat_time = 0.0;
         ctrl.loco_state = LocoState::Idle;
         ctrl.particle_cmd_issued = false;
         cmds.reset_attacks(player_id, weap_id);
+        if start_skill {
+            return;
+        }
+        ctrl.control_state = ControlState::Combat;
+        ctrl.combat_state = Some(CombatState::Evade);
         cmds.next_anim(player_id, AnimationType::Roll, weap_id);
         cmds.loco.push(LocoCmd {
             target: player_id,
@@ -295,14 +325,18 @@ pub fn ability_just_pressed(input: &InputState) -> Option<u32> {
     if input.right_mouse_just_pressed() {
         return Some(DEFENSIVE);
     }
+    if input.just_pressed(KeyCode::ShiftLeft) {
+        return Some(EVADE);
+    }
+    skill_just_pressed(input)
+}
+
+fn skill_just_pressed(input: &InputState) -> Option<u32> {
     if input.just_pressed(KeyCode::KeyQ) {
         return Some(SKILL1);
     }
     if input.just_pressed(KeyCode::KeyE) {
         return Some(SKILL2);
-    }
-    if input.just_pressed(KeyCode::ShiftLeft) {
-        return Some(EVADE);
     }
     if input.just_pressed(KeyCode::KeyR) {
         return Some(ULTIMATE);

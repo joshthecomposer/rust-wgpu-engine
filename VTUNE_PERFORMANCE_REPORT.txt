@@ -1,0 +1,16 @@
+VTune performance report - Spaghetti Engine
+
+Capture: 22 December 2026. Built and launched with cargo desktop --release, then attached VTune Hotspots user-mode sampling to learn-wgpu-rs.exe during played gameplay. Collection was stopped after gameplay. Result: C:\Users\jdwis\OneDrive\Documents\VTune\Projects\Spaghetti Engine\r020hs\r020hs.vtune
+
+Scope and summary
+The 88.763 s capture reported 21.282 s accumulated CPU time across 41 threads: 10.767 s effective and 10.515 s classified as spin. CPU times add across threads and are not percentages of elapsed time. Most sampled CPU time was in synchronization and the graphics driver rather than a named game-logic function. These are investigation targets, not proven causes of poor frame rate.
+
+Rayon worker waiting: Condvar::wait accounted for 9.690 s (45.5% of CPU). Its expanded stack attributes 9.519 s to rayon_core::sleep::Sleep::sleep / WorkerThread::wait_until_cold and 0.172 s to LockLatch::wait_and_reset. This points to the Rayon pool's idle/wait path, not proof that the main thread is blocked or that all this time is wasted.
+Next: identify the pool and workloads that create it, task granularity and worker count. Compare idle and active gameplay with different counts or batching, measuring CPU, frame-time percentiles and throughput. Do not remove synchronization on this evidence alone.
+
+Vulkan swapchain acquisition: an unresolved nvoglv64.dll function accumulated 7.276 s (34.2%). A selected stack contributed 6.642 s (91.3% of that function) through wgpu Vulkan NativeSwapchain::acquire and surface get_current_texture, called by the renderer. This locates driver CPU samples around acquisition; it does not prove that draw calls or the GPU are the bottleneck. Presentation pacing, image availability, driver behavior and GPU work are candidates to test.
+Next: measure per-frame acquire and present latency with frame-time percentiles and a GPU timeline. Compare supported present modes and frame caps in the same scene and resolution; check latency and tearing as well as throughput. Correlate slow frames before changing renderer behavior.
+
+NtWaitForSingleObject accounted for 2.861 s (13.4%). The waiting object and caller were not established in this review. Inspect its thread and call stacks in r020hs before assigning a cause or optimizing it.
+
+Limitations: this is one aggregate gameplay capture, not a controlled baseline or frame-by-frame diagnosis. CPU samples do not measure wall-clock blocking or establish which gameplay event caused a hotspot. Correlate the timeline with frame markers and repeated comparable scenes. Some DLL symbols were missing, including the driver function. Microarchitecture data was unavailable without the required driver/admin setup. No code or settings were changed.

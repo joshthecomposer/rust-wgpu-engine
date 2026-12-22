@@ -4,8 +4,8 @@ use crate::{
     command_buffer::{CommandBuffer, ImpulseKind, PartCmd, PartKind},
     entity_manager::EntityManager,
     enums_types::{
-        AnimationType, DamagePayload, DamageSource, Knockback, LifeState, StatusEffect,
-        StatusEffectHelper,
+        AnimationType, CombatState, DamagePayload, DamageSource, Knockback, LifeState,
+        StatusEffect, StatusEffectHelper,
     },
     physics::{self, PhysicsState},
     util::constants::{GROUP_RAGDOLL, GROUP_TERRAIN},
@@ -448,8 +448,15 @@ fn apply_damage_payload(
     }
 
     spawn_damage_particles(em, cmds, victim_id);
-    // Recovery frames can take damage but never cancel or displace the roll.
-    if rolling {
+    // Committed abilities take damage but keep their animation and movement.
+    if rolling
+        || em.player_controllers.get(victim_id).is_some_and(|ctrl| {
+            matches!(
+                ctrl.combat_state,
+                Some(CombatState::Skill1 | CombatState::Skill2 | CombatState::Ultimate)
+            )
+        })
+    {
         return;
     }
     // A committed roll counter resists both stagger and displacement. Damage,
@@ -601,18 +608,11 @@ fn mark_victim_damaged(em: &mut EntityManager, victim_id: usize, victim_faction:
             let Some(clip) = animator.get_next_animation() else {
                 return;
             };
-            let attacking = clip.hurtbox_activation.is_some()
-                || clip.projectile_frame.is_some()
-                || matches!(
-                    animator.next_animation,
-                    AnimationType::Spin2Win | AnimationType::Slash | AnimationType::Slash2
-                );
-            if target_ctrl.stagger_resistance > 0.0
+            if target_ctrl.combat_state != Some(CombatState::Basic)
+                || target_ctrl.stagger_resistance > 0.0
                 || target_ctrl.life_state != LifeState::Alive
                 || !animator.animations.contains_key(&AnimationType::Stagger)
-                || (attacking
-                    && clip.current_segment.get()
-                        > target_ctrl.reaction.attack_interrupt_through_frame)
+                || clip.current_segment.get() > target_ctrl.reaction.attack_interrupt_through_frame
             {
                 return;
             }

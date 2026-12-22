@@ -9,6 +9,8 @@ use std::ffi::CString;
 
 use glam::Vec3;
 
+const AUDIO_CHANNELS: i32 = 2_000;
+
 use crate::{
     camera::Camera,
     command_buffer::{CommandBuffer, SoundKind},
@@ -29,7 +31,7 @@ use crate::sound::web_fmod_bridge;
     any(target_os = "macos", target_os = "windows"),
     not(target_arch = "wasm32")
 ))]
-use crate::sound::fmod::{FMOD_Studio_EventDescription_LoadSampleData, FMOD_INIT_3D_RIGHTHANDED};
+use crate::sound::fmod::FMOD_Studio_EventDescription_LoadSampleData;
 
 #[cfg(all(
     feature = "native_audio",
@@ -37,6 +39,8 @@ use crate::sound::fmod::{FMOD_Studio_EventDescription_LoadSampleData, FMOD_INIT_
     not(target_arch = "wasm32")
 ))]
 use super::fmod::{
+    FMOD_Studio_System_GetCoreSystem, FMOD_System_SetSoftwareChannels,
+    FMOD_Studio_EventInstance_SetProperty, FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY,
     FMOD_Studio_EventDescription_CreateInstance, FMOD_Studio_EventInstance_Release,
     FMOD_Studio_EventInstance_Set3DAttributes, FMOD_Studio_EventInstance_SetParameterByName,
     FMOD_Studio_EventInstance_Start, FMOD_Studio_EventInstance_Stop, FMOD_Studio_System_Create,
@@ -105,11 +109,24 @@ impl SoundManager {
                 panic!("FMOD System creation failed with error code {}", result);
             }
 
+            // Studio limits total channels. Core separately limits audible voices.
+            let mut core = std::ptr::null_mut();
+            let result = FMOD_Studio_System_GetCoreSystem(fmod_system, &mut core);
+            if result != 0 {
+                eprintln!("FMOD Core lookup failed: {result}");
+            } else {
+                let result = FMOD_System_SetSoftwareChannels(core, AUDIO_CHANNELS);
+                if result != 0 {
+                    eprintln!("FMOD could not set the mixing limit: {result}");
+                }
+            }
+
             let result = FMOD_Studio_System_Initialize(
                 fmod_system,
-                512,
+                AUDIO_CHANNELS,
                 FMOD_STUDIO_INIT_NORMAL,
-                FMOD_INIT_NORMAL | FMOD_INIT_3D_RIGHTHANDED,
+                // opengl_to_fmod already converts to FMOD's default left-handed space.
+                FMOD_INIT_NORMAL,
                 std::ptr::null_mut(),
             );
             if result != 0 {
@@ -183,13 +200,16 @@ impl SoundManager {
         ps: &PhysicsState,
         dt: f32,
     ) {
-        // Evaluate commands
+        self.set_listener_attributes(camera, dt);
         let soundcmds = std::mem::take(&mut cmds.sound);
 
         for c in soundcmds {
             match c.kind {
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p);
+                    self.play_sound_3d(t, &p, false);
+                }
+                SoundKind::PlayerFootstep(p) => {
+                    self.play_sound_3d(SoundType::Footstep, &p, true);
                 }
                 SoundKind::Sound2d(t) => {
                     self.play_sound_2d(t);
@@ -200,7 +220,6 @@ impl SoundManager {
             }
         }
 
-        self.set_listener_attributes(camera, dt);
         self.update_entity_continuous_sounds(em, ps, dt);
 
         self.update_fmod();
@@ -262,7 +281,7 @@ impl SoundManager {
         }
     }
 
-    pub fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3) {
+    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
         let sound_data = match self.sounds.get(&sound_type) {
             Some(data) => data,
             None => {
@@ -303,6 +322,17 @@ impl SoundManager {
             let set_result = FMOD_Studio_EventInstance_Set3DAttributes(instance, &attributes);
             if set_result != 0 {
                 eprintln!("Failed to set 3D attributes: {}", set_result);
+            }
+
+            if player_step {
+                let result = FMOD_Studio_EventInstance_SetProperty(
+                    instance,
+                    FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY,
+                    0.0,
+                );
+                if result != 0 {
+                    eprintln!("FMOD could not prioritize player footstep: {result}");
+                }
             }
 
             let play_result = FMOD_Studio_EventInstance_Start(instance);
@@ -550,6 +580,7 @@ impl SoundManager {
             sound_paths.insert(k.to_string(), serde_json::Value::String(v.clone()));
         }
         let payload = serde_json::json!({
+            "channels": AUDIO_CHANNELS,
             "bankBase": "resources/fmod/Web",
             "sounds": sound_paths,
         })
@@ -574,10 +605,14 @@ impl SoundManager {
         dt: f32,
     ) {
         let soundcmds = std::mem::take(&mut cmds.sound);
+        self.set_listener_attributes(camera, dt);
         for c in soundcmds {
             match c.kind {
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p);
+                    self.play_sound_3d(t, &p, false);
+                }
+                SoundKind::PlayerFootstep(p) => {
+                    self.play_sound_3d(SoundType::Footstep, &p, true);
                 }
                 SoundKind::Sound2d(t) => {
                     self.play_sound_2d(t);
@@ -588,9 +623,8 @@ impl SoundManager {
             }
         }
         if web_fmod_bridge::bridge_is_ready() {
-            web_fmod_bridge::call_bridge("update", &[]);
-            self.set_listener_attributes(camera, dt);
             self.update_entity_continuous_sounds(em, ps, dt);
+            web_fmod_bridge::call_bridge("update", &[]);
         }
     }
 
@@ -737,7 +771,7 @@ impl SoundManager {
         }
     }
 
-    pub fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3) {
+    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
         if !self.sounds.contains_key(&sound_type) {
             eprintln!("Sound {} not found", sound_type);
             return;
@@ -754,6 +788,7 @@ impl SoundManager {
                 JsValue::from_f64(f64::from(p.x)),
                 JsValue::from_f64(f64::from(p.y)),
                 JsValue::from_f64(f64::from(p.z)),
+                JsValue::from_bool(player_step),
             ],
         );
     }

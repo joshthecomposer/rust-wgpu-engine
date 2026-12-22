@@ -327,6 +327,7 @@ pub struct SoundCmd {
 #[derive(Clone, Debug)]
 pub enum SoundKind {
     Sound2d(SoundType),
+    PlayerFootstep(Vec3),
     Sound3d(SoundType, Vec3),
     Sound3dContinuous(SoundType, usize),
 }

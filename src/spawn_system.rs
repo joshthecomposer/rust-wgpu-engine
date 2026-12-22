@@ -22,6 +22,7 @@ pub struct RoundData {
     health_override: Option<f32>,
     #[serde(default)]
     spawned: bool,
+    /// Repeat the weapon list in order until the wave is filled.
     #[serde(default)]
     weapons: Option<Vec<String>>,
 }
@@ -86,11 +87,12 @@ impl SpawnManager {
         let enemy_weapon_types: Vec<String> =
             em.weapon_anim_map.weapon_types.keys().cloned().collect();
 
+        let weapons = round_data.weapons.as_deref().filter(|ws| !ws.is_empty());
         for i in 0..round_data.amount as usize {
             match Self::find_spawn_point(em, ps) {
                 Some(point) => {
-                    let weapon_type = if let Some(ref ws) = round_data.weapons {
-                        &ws[i]
+                    let weapon_type = if let Some(ws) = weapons {
+                        &ws[i % ws.len()]
                     } else {
                         &enemy_weapon_types[em.rng.random_range(0..enemy_weapon_types.len())]
                     };
@@ -200,11 +202,10 @@ impl Default for SpawnManager {
         Self {
             rounds: VecDeque::from([
                 RoundData {
-                    amount: 1,
+                    amount: 100,
                     health_override: None,
                     spawned: false,
-                    weapons: Some(vec!["OrcSword".to_string()]),
-                    // weapons: None,
+                    weapons: Some(vec!["OrcSword".to_string(), "DoubleAxe".to_string()]),
                 },
                 RoundData {
                     amount: 2,
