@@ -144,6 +144,26 @@ pub struct BufferedAction {
     pub ttl: f32,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(default)]
+pub struct PlayerReaction {
+    pub stagger_seconds: f32,
+    pub stagger_resistance_seconds: f32,
+    pub attack_interrupt_through_frame: u32,
+    pub roll_invulnerable_through_frame: u32,
+}
+
+impl Default for PlayerReaction {
+    fn default() -> Self {
+        Self {
+            stagger_seconds: 0.32,
+            stagger_resistance_seconds: 0.65,
+            attack_interrupt_through_frame: 4,
+            roll_invulnerable_through_frame: 10,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PlayerController {
     pub loco_state: LocoState,
@@ -160,9 +180,9 @@ pub struct PlayerController {
     pub impulse_cmd_issued: bool,
 
     pub queued_action: Option<BufferedAction>,
-    pub took_damage: bool,
-    pub taken_damage_ago: f32,
-    pub taken_damage_ttl: f32,
+    pub reaction: PlayerReaction,
+    pub stagger_remaining: f32,
+    pub stagger_resistance: f32,
 }
 
 impl PlayerController {
@@ -184,9 +204,9 @@ impl Default for PlayerController {
             particle_cmd_issued: false,
             impulse_cmd_issued: false,
             queued_action: None,
-            took_damage: false,
-            taken_damage_ago: 0.0,
-            taken_damage_ttl: 0.875,
+            reaction: PlayerReaction::default(),
+            stagger_remaining: 0.0,
+            stagger_resistance: 0.0,
         }
     }
 }

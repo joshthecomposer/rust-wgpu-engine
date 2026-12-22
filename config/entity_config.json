@@ -917,6 +917,12 @@
       "root_bone": null
     },
     "Peasant1": {
+      "player_reaction": {
+        "stagger_seconds": 0.32,
+        "stagger_resistance_seconds": 0.65,
+        "attack_interrupt_through_frame": 4,
+        "roll_invulnerable_through_frame": 10
+      },
       "stagger": {
         "max_consecutive_staggers": 2,
         "reset_time": 2.5,

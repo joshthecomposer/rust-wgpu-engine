@@ -405,6 +405,22 @@ fn apply_damage_payload(
     payload: &DamagePayload,
     ps: &PhysicsState,
 ) {
+    // Roll immunity applies to incoming hits, including their status effects.
+    let mut rolling = false;
+    if let (Some(ctrl), Some(animator)) = (
+        em.player_controllers.get(victim_id),
+        em.animators.get(victim_id),
+    ) {
+        rolling = animator.next_animation == AnimationType::Roll;
+        if rolling
+            && animator.get_next_animation().is_some_and(|clip| {
+                clip.current_segment.get() <= ctrl.reaction.roll_invulnerable_through_frame
+            })
+        {
+            return;
+        }
+    }
+
     let Some(health_after_damage) = apply_health_damage(em, victim_id, payload.damage) else {
         return;
     };
@@ -414,6 +430,10 @@ fn apply_damage_payload(
     }
 
     spawn_damage_particles(em, cmds, victim_id);
+    // Recovery frames can take damage but never cancel or displace the roll.
+    if rolling {
+        return;
+    }
     // A committed roll counter resists both stagger and displacement. Damage,
     // status effects and lethal hits still resolve normally.
     if health_after_damage > 0.0
@@ -557,7 +577,51 @@ fn mark_victim_damaged(em: &mut EntityManager, victim_id: usize, victim_faction:
             let Some(target_ctrl) = em.player_controllers.get_mut(victim_id) else {
                 return;
             };
-            target_ctrl.took_damage = true;
+            let Some(animator) = em.animators.get_mut(victim_id) else {
+                return;
+            };
+            let Some(clip) = animator.get_next_animation() else {
+                return;
+            };
+            let attacking = clip.hurtbox_activation.is_some()
+                || clip.projectile_frame.is_some()
+                || matches!(
+                    animator.next_animation,
+                    AnimationType::Spin2Win | AnimationType::Slash | AnimationType::Slash2
+                );
+            if target_ctrl.stagger_resistance > 0.0
+                || target_ctrl.life_state != LifeState::Alive
+                || !animator.animations.contains_key(&AnimationType::Stagger)
+                || (attacking
+                    && clip.current_segment.get()
+                        > target_ctrl.reaction.attack_interrupt_through_frame)
+            {
+                return;
+            }
+            target_ctrl.stagger_remaining = target_ctrl.reaction.stagger_seconds;
+            target_ctrl.stagger_resistance = target_ctrl
+                .reaction
+                .stagger_resistance_seconds
+                .max(target_ctrl.stagger_remaining);
+            target_ctrl.queued_action = None;
+            target_ctrl.combat_state = None;
+            target_ctrl.combat_time = 0.0;
+            target_ctrl.particle_cmd_issued = false;
+            target_ctrl.control_state = crate::enums_types::ControlState::Player;
+            target_ctrl.loco_state = crate::enums_types::LocoState::Init;
+            animator.cancel_upper_body_layer();
+            if let Some(block) = animator.animations.get_mut(&AnimationType::Block) {
+                block.do_hold = false;
+            }
+            animator.set_next_animation(AnimationType::Stagger);
+            if let Some(weapon) = em
+                .active_items
+                .get(victim_id)
+                .and_then(|a| a.right_hand)
+                .and_then(|id| em.weapon_helper.get_mut(id))
+            {
+                weapon.basic_chain.clone_from(&weapon.basic_chain_default);
+            }
         }
         "Enemy" => {
             let Some(ctrl) = em.enemy_controllers.get_mut(victim_id) else {

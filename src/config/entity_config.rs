@@ -81,6 +81,8 @@ pub struct EntityTypeHelper {
     pub item_bones: Option<ItemBoneNames>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stagger: Option<crate::enums_types::StaggerConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player_reaction: Option<crate::enums_types::PlayerReaction>,
     pub aggro_range: Option<f32>,
     pub pickup_range: Option<f32>,
     pub hitbox: HitboxShape,
@@ -102,6 +104,7 @@ impl Default for EntityTypeHelper {
             animation_properties: None,
             item_bones: None,
             stagger: None,
+            player_reaction: None,
             aggro_range: None,
             pickup_range: None,
             hitbox: HitboxShape::BoundingBox,

@@ -542,8 +542,13 @@ impl EntityManager {
 
                 match faction.as_str() {
                     "Player" => {
-                        self.player_controllers
-                            .insert(parent_id, PlayerController::default());
+                        self.player_controllers.insert(
+                            parent_id,
+                            PlayerController {
+                                reaction: archetype.player_reaction.unwrap_or_default(),
+                                ..Default::default()
+                            },
+                        );
 
                         // default player pickup range
                         self.pickup_ranges.insert(parent_id, 3.0);
