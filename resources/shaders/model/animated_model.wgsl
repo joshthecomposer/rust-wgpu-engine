@@ -52,6 +52,7 @@ struct VertexOutput {
 	@location(1) normal: vec4<f32>,
 	@location(2) world_position: vec4<f32>,
 	@location(3) frag_pos_light_space: vec4<f32>,
+	@location(4) @interpolate(flat) cut_surface: u32,
 }
 
 struct InstanceInput {
@@ -136,6 +137,8 @@ fn vs_main(model: VertexInput, instance: InstanceInput ) -> VertexOutput {
 	out.clip_position = camera.view_proj * world_pos;
 	out.frag_pos_light_space = camera.light_view_proj * world_pos;
 	out.uv = model.uv;
+	// mesh_slice reserves -2 in the last unused bone slot for cut faces.
+	out.cut_surface = select(0u, 1u, model.bone_ids.w == -2);
 	return out;
 }
 
@@ -177,6 +180,11 @@ fn shadow_calculation(frag_pos_light_space: vec4<f32>, dot_light_normal: f32) ->
 }
 
 fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
+	// Match the unlit DamageBlood particles in config/emitter_data.json.
+	if (in.cut_surface != 0u) {
+		return vec4<f32>(0.16, 0.01, 0.008, 1.0);
+	}
+
 	let light_color = dir_light.diffuse;
 	let view_position = dir_light.view_pos;
 	

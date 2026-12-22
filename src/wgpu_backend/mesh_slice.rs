@@ -49,6 +49,7 @@ pub fn split_skin(
     belongs_to_head: impl Fn(i32) -> bool,
 ) -> Option<Model> {
     let mut vertices = Vec::with_capacity(source.indices.len());
+    let mut boundary = Vec::new();
     let mut has_head = false;
     for indices in source.indices.chunks_exact(3) {
         let triangle = [indices[0], indices[1], indices[2]].map(|i| source.vertices[i as usize]);
@@ -84,7 +85,25 @@ pub fn split_skin(
         for v in &mut detached {
             bind_to(v, head);
         }
-        clip(detached, distances, true, Some(head), &mut vertices);
+        if let Some(edge) = clip(detached, distances, true, Some(head), &mut vertices) {
+            boundary.push(edge);
+        }
+    }
+    // The head's exposed edge runs in the direction needed by the neck cap.
+    for [center, a, b] in crate::mesh_cap::triangle_fans(&boundary) {
+        let normal = (a - center).cross(b - center).normalize();
+        for (bone, face, n) in [
+            (neck, [center, a, b], normal),
+            (head, [center, b, a], -normal),
+        ] {
+            for p in face {
+                let mut v = Vertex::boneless(p, n);
+                bind_to(&mut v, bone);
+                // Reserved unused influence marks opaque cut flesh in animated_model.wgsl.
+                v.bone_ids[3] = -2;
+                vertices.push(v);
+            }
+        }
     }
     has_head.then(|| upload(device, source, vertices))
 }
@@ -102,15 +121,24 @@ fn clip(
     above: bool,
     seam_bone: Option<i32>,
     out: &mut Vec<Vertex>,
-) {
+) -> Option<[Vec3; 2]> {
     // Walk in winding order, then triangulate the resulting triangle or quad.
     let mut polygon = [triangle[0]; 4];
+    let mut on_cut = [false; 4];
     let mut count = 0;
     let mut a = triangle[2];
     let mut da = distances[2];
     for (b, db) in triangle.into_iter().zip(distances) {
         if da * db < 0.0 {
+            // Order skin intersections consistently across reversed edges.
+            // Static cuts retain the original interpolation and attributes.
+            let (a, b, da, db) = if seam_bone.is_some() && da > 0.0 {
+                (b, a, db, da)
+            } else {
+                (a, b, da, db)
+            };
             let t = da / (da - db);
+            on_cut[count] = true;
             polygon[count] = Vertex {
                 position: Vec3::from(a.position).lerp(b.position.into(), t).to_array(),
                 normal: Vec3::from(a.normal)
@@ -126,6 +154,7 @@ fn clip(
             count += 1;
         }
         if db == 0.0 || (db > 0.0) == above {
+            on_cut[count] = db == 0.0;
             polygon[count] = b;
             count += 1;
         }
@@ -135,6 +164,17 @@ fn clip(
     for i in 2..count {
         out.extend([polygon[0], polygon[i - 1], polygon[i]]);
     }
+    if seam_bone.is_none() || !above {
+        return None;
+    }
+    // Include cuts passing exactly through source vertices or along an edge.
+    for i in 0..count {
+        let j = (i + 1) % count;
+        if on_cut[i] && on_cut[j] {
+            return Some([polygon[i].position.into(), polygon[j].position.into()]);
+        }
+    }
+    None
 }
 
 fn upload(device: &wgpu::Device, source: &Model, vertices: Vec<Vertex>) -> Model {

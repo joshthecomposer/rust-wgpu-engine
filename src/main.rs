@@ -13,6 +13,7 @@ mod input;
 mod items;
 mod lights;
 mod macros;
+mod mesh_cap;
 mod movement_system;
 mod particles;
 mod ribbon_trails;
