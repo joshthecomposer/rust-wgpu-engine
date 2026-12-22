@@ -330,18 +330,6 @@ impl EntityManager {
             for weapon in weapons_list.iter() {
                 let weapon_id = self.create_weapon(weapon, ps);
 
-                match self.entity_types.get(weapon_id).unwrap().as_str() {
-                    "OrcSword" | "DoubleAxe" | "Dagger" => {
-                        let bt = BehaviorTree::new("melee");
-                        self.behavior_trees.insert(parent_id, bt);
-                    }
-                    "FireStaff" | "IceStaff" | "Staff" => {
-                        let bt = BehaviorTree::new("ranged");
-                        self.behavior_trees.insert(parent_id, bt);
-                    }
-                    _ => panic!("don't do that"),
-                }
-
                 self.owners.insert(weapon_id, parent_id);
 
                 match self.inventories.get_mut(parent_id) {
@@ -359,6 +347,17 @@ impl EntityManager {
                 match self.active_items.get_mut(parent_id) {
                     Some(_) => (),
                     None => {
+                        // Only the equipped weapon drives the enemy's decisions.
+                        if self.enemy_controllers.contains(parent_id) {
+                            let profile = match weapon.entity_type.as_str() {
+                                "OrcSword" => "orc_sword",
+                                "DoubleAxe" | "Dagger" => "melee",
+                                "FireStaff" | "IceStaff" | "Staff" => "ranged",
+                                other => panic!("Missing enemy behavior tree for {other}"),
+                            };
+                            self.behavior_trees.insert(parent_id, BehaviorTree::new(profile));
+                        }
+
                         self.active_items.insert(
                             parent_id,
                             ActiveItem {
@@ -543,8 +542,13 @@ impl EntityManager {
 
                 match faction.as_str() {
                     "Player" => {
-                        self.player_controllers
-                            .insert(parent_id, PlayerController::default());
+                        self.player_controllers.insert(
+                            parent_id,
+                            PlayerController {
+                                reaction: archetype.player_reaction.unwrap_or_default(),
+                                ..Default::default()
+                            },
+                        );
 
                         // default player pickup range
                         self.pickup_ranges.insert(parent_id, 3.0);
@@ -555,8 +559,13 @@ impl EntityManager {
                     "Enemy" => {
                         self.destinations.insert(parent_id, position);
 
-                        self.enemy_controllers
-                            .insert(parent_id, EnemyController::default());
+                        self.enemy_controllers.insert(
+                            parent_id,
+                            EnemyController {
+                                stagger: archetype.stagger.unwrap_or_default(),
+                                ..Default::default()
+                            },
+                        );
 
                         self.projectile_controllers
                             .insert(parent_id, ProjectileController::new());
@@ -726,6 +735,7 @@ impl EntityManager {
 
                     anim.hold_frame = prop.hold_frame;
                     anim.interrupt_frame = prop.interrupt_frame;
+                    anim.hyper_armor = prop.hyper_armor.clone().unwrap_or_default();
                     anim.reset_on_change = prop.reset_on_change;
                     anim.do_root_motion = prop.do_root_motion;
                     anim.projectile_frame = prop.projectile_frame;
@@ -1926,6 +1936,7 @@ impl EntityManager {
                                 hurtbox_activation: None,
                                 hold_frame: None,
                                 interrupt_frame: None,
+                                hyper_armor: None,
                                 reset_on_change: true,
                                 do_root_motion: false,
                                 projectile_frame: None,

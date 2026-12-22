@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::Config;
+use super::tactics::TacticalMelee;
+use crate::{config::Config, enums_types::AnimationType};
 
 use rand::seq::SliceRandom;
 
@@ -11,8 +12,13 @@ pub struct BehaviorTree {
 }
 
 impl BehaviorTree {
+    pub fn counter_protected(&self, clip: &crate::animation::animation::Animation) -> bool {
+        matches!(self.nodes.get(self.root.0), Some(BtNode::TacticalMelee(node)) if node.counter_protected(clip))
+    }
+
     pub fn new(kind: &str) -> Self {
         match kind {
+            "orc_sword" => BehaviorTree::load_from_file("config/enemy_bt_orc_sword.json"),
             "melee" => BehaviorTree::load_from_file("config/enemy_bt_melee.json"),
             "ranged" => BehaviorTree::load_from_file("config/enemy_bt_ranged.json"),
             _ => {
@@ -27,6 +33,10 @@ impl BehaviorTree {
 
     fn visit_node(&self, id: &NodeId, ctx: &mut BtContext) -> BtStatus {
         match &self.nodes[id.0] {
+            BtNode::TacticalMelee(node) => {
+                ctx.desired_action = node.decide(ctx);
+                BtStatus::Running
+            }
             BtNode::Action(node) => self.evaluate_action(node, ctx),
             BtNode::Condition(node) => self.evaluate_condition(node, ctx),
             BtNode::Sequence(node) => self.evaluate_sequence(node, ctx),
@@ -36,27 +46,10 @@ impl BehaviorTree {
     }
 
     fn evaluate_action(&self, node: &ActionNode, ctx: &mut BtContext) -> BtStatus {
+        ctx.desired_action = Some(node.action);
         match node.action {
-            ActionKind::Idle => {
-                ctx.desired_action = Some(ActionKind::Idle);
-                BtStatus::Success
-            }
-            ActionKind::ChasePlayer => {
-                ctx.desired_action = Some(ActionKind::ChasePlayer);
-                BtStatus::Running
-            }
-            ActionKind::AttackPlayer => {
-                ctx.desired_action = Some(ActionKind::AttackPlayer);
-                BtStatus::Running
-            }
-            ActionKind::Block => {
-                ctx.desired_action = Some(ActionKind::Block);
-                BtStatus::Running
-            }
-            ActionKind::Dodge => {
-                ctx.desired_action = Some(ActionKind::Dodge);
-                BtStatus::Running
-            }
+            ActionKind::Idle => BtStatus::Success,
+            _ => BtStatus::Running,
         }
     }
 
@@ -166,6 +159,7 @@ pub struct NodeId(pub usize);
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "node_type")]
 pub enum BtNode {
+    TacticalMelee(Box<TacticalMelee>),
     Action(ActionNode),
     Selector(SelectorNode),
     Sequence(SequenceNode),
@@ -197,6 +191,9 @@ pub struct ConditionNode {
 
 #[derive(Debug, Deserialize, Clone, Serialize, Copy, PartialEq)]
 pub enum ActionKind {
+    Observe,
+    DodgeRecovery,
+    StartCombo,
     Idle,
     ChasePlayer,
     AttackPlayer,
@@ -222,11 +219,40 @@ pub enum BtStatus {
 #[derive(Default, Debug)]
 pub struct BtContext {
     pub can_see_player: bool,
-    pub was_recently_damaged: bool,
+    pub dt: f32,
+    pub distance: f32,
+    pub player_swing: Option<AnimationType>,
+    pub action_locked: bool,
+    pub staggered: bool,
+    pub breakout: bool,
+    pub rolling: bool,
+    pub facing_player: bool,
     pub is_in_melee_range: bool,
     pub is_in_aggro_range: bool,
     pub is_in_projectile_range: bool,
     pub player_is_attacking: bool,
 
     pub desired_action: Option<ActionKind>,
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn weapon_trees_keep_their_existing_long_range_actions() {
+    // At 10 units melee enemies pursue and staff users are already in firing range.
+    for (profile, expected) in [
+        ("melee", ActionKind::ChasePlayer),
+        ("orc_sword", ActionKind::ChasePlayer),
+        ("ranged", ActionKind::AttackPlayer),
+    ] {
+        let mut ctx = BtContext {
+            can_see_player: true,
+            distance: 10.0,
+            is_in_projectile_range: true,
+            is_in_aggro_range: true,
+            ..Default::default()
+        };
+        let status = BehaviorTree::new(profile).update(&mut ctx);
+        assert!(matches!(status, BtStatus::Running));
+        assert_eq!(ctx.desired_action, Some(expected));
+    }
 }

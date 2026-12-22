@@ -1,0 +1,26 @@
+{
+  "root": 0,
+  "nodes": [
+    {
+      "node_type": "TacticalMelee",
+      "pursuit_distance": 5.0,
+      "engagement_distance": 2.5,
+      "melee_distance": 1.25,
+      "combo_reach": 1.8,
+      "roll_counterattack_range": 4.0,
+      "roll_counterattack_hyper_armor": true,
+      "approach_timeout": 2.0,
+      "observe_seconds": [0.4, 1.4],
+      "reaction_seconds": [0.25, 0.4],
+      "reaction_chance": 0.75,
+      "choices": [
+        { "intent": "CloseDistance", "approach": 65, "engagement": 15, "melee": 0, "cooldown": 0.0 },
+        { "intent": "Observe", "approach": 20, "engagement": 30, "melee": 15, "cooldown": 0.5 },
+        { "intent": "Single", "approach": 15, "engagement": 30, "melee": 35, "cooldown": 0.75, "recovery": [0.2, 0.5] },
+        { "intent": "Double", "approach": 0, "engagement": 10, "melee": 20, "cooldown": 2.0, "recovery": [0.4, 0.8] },
+        { "intent": "Triple", "approach": 0, "engagement": 5, "melee": 10, "cooldown": 4.0, "recovery": [0.7, 1.2] },
+        { "intent": "Dodge", "approach": 0, "engagement": 0, "melee": 10, "cooldown": 2.5, "recovery": [0.6, 1.2] }
+      ]
+    }
+  ]
+}

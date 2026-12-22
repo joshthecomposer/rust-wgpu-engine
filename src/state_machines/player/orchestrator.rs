@@ -39,6 +39,62 @@ pub fn player_state_orchestrator(
     };
 
     let weap_id = em.active_items.get(player_id).and_then(|w| w.right_hand);
+    ctrl.stagger_remaining = (ctrl.stagger_remaining - dt).max(0.0);
+    ctrl.stagger_resistance = (ctrl.stagger_resistance - dt).max(0.0);
+
+    // A grounded evade takes priority even during hitstun or a committed attack.
+    let rolling = animator.next_animation == AnimationType::Roll;
+    let can_restart = rolling
+        && animator
+            .get_next_animation()
+            .is_some_and(|a| a.can_interrupt());
+    if input.lshift_just_pressed()
+        && (!rolling || can_restart)
+        && em
+            .grounded_states
+            .get(player_id)
+            .is_some_and(|gs| gs.is_grounded)
+        && animator.animations.contains_key(&AnimationType::Roll)
+    {
+        animator.cancel_upper_body_layer();
+        if let Some(block) = animator.animations.get_mut(&AnimationType::Block) {
+            block.do_hold = false;
+        }
+        if rolling {
+            animator.reset_clip_on_change(AnimationType::Roll);
+            animator.root_motion_state.reset_tracking();
+        }
+        em.knockbacks.remove(player_id);
+        ctrl.stagger_remaining = 0.0;
+        ctrl.queued_action = None;
+        ctrl.control_state = ControlState::Combat;
+        ctrl.combat_state = Some(CombatState::Evade);
+        ctrl.combat_time = 0.0;
+        ctrl.loco_state = LocoState::Idle;
+        ctrl.particle_cmd_issued = false;
+        cmds.reset_attacks(player_id, weap_id);
+        cmds.next_anim(player_id, AnimationType::Roll, weap_id);
+        cmds.loco.push(LocoCmd {
+            target: player_id,
+            intent: LocoIntent::build_loco_intent(input),
+            allow_trans: false,
+            allow_rot: true,
+            space: LocoSpace::Camera,
+        });
+        return;
+    }
+    if ctrl.stagger_remaining > 0.0 {
+        return;
+    }
+    if rolling && weap_id.is_none() {
+        if !can_restart {
+            return;
+        }
+        ctrl.control_state = ControlState::Player;
+        ctrl.combat_state = None;
+        ctrl.loco_state = LocoState::Init;
+    }
+
     let layered_clip = weap_id
         .and_then(|id| em.weapon_helper.get(id))
         .and_then(|weapon| weapon.layered_basic())

@@ -17,7 +17,7 @@ use crate::{
     sound::sound_manager::SoundManager,
     ui::{
         imgui::{
-            ability_editor::AbilityEditor, entity_editor::EntityEditor,
+            ability_editor::AbilityEditor, enemy_debug::EnemyDebug, entity_editor::EntityEditor,
             particle_editor::ParticleEditor, player_data::PlayerData,
             weapon_pool_editor::WeaponPoolEditor,
         },
@@ -33,6 +33,7 @@ pub struct ImguiManager {
     pub ability_editor: AbilityEditor,
     pub weapon_pool_editor: WeaponPoolEditor,
     pub _player_data: PlayerData,
+    enemy_debug: EnemyDebug,
 }
 
 pub struct PreparedImguiRender<'a> {
@@ -83,6 +84,7 @@ impl ImguiManager {
             ability_editor: AbilityEditor::default(),
             weapon_pool_editor: WeaponPoolEditor::default(),
             _player_data: PlayerData {},
+            enemy_debug: EnemyDebug::default(),
         }
     }
 
@@ -144,6 +146,9 @@ impl ImguiManager {
                 }
 
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if pressed && !event.repeat && !io.want_text_input {
+                        self.enemy_debug.handle_key(code);
+                    }
                     // Map some keys ImGui cares about
                     match code {
                         KeyCode::Backspace => io.add_key_event(Key::Backspace, pressed),
@@ -225,9 +230,8 @@ impl ImguiManager {
                 );
                 self.ability_editor.draw(ui, em, &[width, height]);
                 self.weapon_pool_editor.draw(ui, em, &[width, height]);
-            } else {
-                //self.player_data.draw(ui, em, &[width, height]);
             }
+            self.enemy_debug.draw(ui, em, width);
         }
 
         let draw_data = self.imgui.render();

@@ -18,6 +18,7 @@ use crate::{
 #[derive(Serialize, Deserialize)]
 pub struct RoundData {
     amount: u32,
+    health_override: Option<f32>,
     #[serde(default)]
     spawned: bool,
     #[serde(default)]
@@ -111,8 +112,8 @@ impl SpawnManager {
                             pickup_range: None,
                         }]),
                         base_speed: Some(3.5),
-                        health: Some(5.0),
-                        max_health: None,
+                        health: Some(round_data.health_override.unwrap_or(15.0)),
+                        max_health: round_data.health_override,
                         mana: None,
                         max_mana: None,
                         level: None,
@@ -192,17 +193,20 @@ impl Default for SpawnManager {
             rounds: VecDeque::from([
                 RoundData {
                     amount: 1,
+                    health_override: None,
                     spawned: false,
                     weapons: Some(vec!["OrcSword".to_string()]),
                     // weapons: None,
                 },
                 RoundData {
                     amount: 2,
+                    health_override: None,
                     spawned: false,
                     weapons: Some(vec!["OrcSword".to_string(), "DoubleAxe".to_string()]),
                 },
                 RoundData {
                     amount: 4,
+                    health_override: None,
                     spawned: false,
                     weapons: Some(vec![
                         "OrcSword".to_string(),

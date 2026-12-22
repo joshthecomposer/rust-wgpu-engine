@@ -4,6 +4,7 @@
   "rounds": [
     {
       "amount": 1,
+      "health_override_COMMENT": 10000.0,
       "weapons": [
         "OrcSword"
       ]
