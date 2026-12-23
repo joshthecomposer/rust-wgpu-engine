@@ -48,6 +48,7 @@ impl Volumetrics {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("../../../resources/shaders/atmosphere.wgsl"),
+                    include_str!("../../../resources/shaders/shadow/cascades.wgsl"),
                     include_str!("../../../resources/shaders/lights.wgsl"),
                     include_str!("../../../resources/shaders/volumetrics.wgsl"),
                 )

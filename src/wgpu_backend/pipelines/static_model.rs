@@ -34,6 +34,7 @@ impl StaticModelResources {
         queue: &wgpu::Queue,
         em: &EntityManager,
         assets: &'a crate::world::WorldAssets,
+        lights: &crate::lights::Lights,
         render_gizmos: bool,
         alpha: f32,
         scratch: &mut Vec<InstanceUniform>,
@@ -46,6 +47,10 @@ impl StaticModelResources {
 
         let stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
         let mut nearby: [Vec<InstanceUniform>; MAX_POINT_SHADOWS] = Default::default();
+
+        let fog = if lights.is_day() { lights.day_fog } else { lights.night_fog };
+        let velocity = fog.wind_velocity();
+        let wind = velocity / (3.0 + velocity.length());
 
         // Both the shadow and scene passes consume these batches.
         let hidden_model = if render_gizmos {
@@ -60,11 +65,27 @@ impl StaticModelResources {
             for (id, prev, curr) in transforms {
                 let transform = Transform::interpolated(prev, curr, alpha);
                 let mut instance = transform.to_instance_uniform();
+                if let Some(plant) = asset.vegetation {
+                    // Two waves with integer frequencies repeat across the 64 m wrap.
+                    // Sample once per plant so all its vertices follow the same gust.
+                    let pos = glam::vec2(transform.position.x, transform.position.z);
+                    let phase = (pos - lights.wind_offset) * (std::f32::consts::TAU / 64.0);
+                    let broad = phase.dot(glam::vec2(7.0, 3.0)).sin();
+                    let ripple = phase.dot(glam::vec2(-5.0, 13.0)).sin();
+                    let gust = wind * (0.62 + 0.32 * broad + 0.18 * ripple)
+                        + wind.perp() * (0.12 * ripple);
+                    let bend = gust * (plant.bend_per_height * transform.scale.y.abs());
+                    instance.bend = [bend.x, bend.y, plant.base_y];
+                }
                 instance.emissive_strength = asset.emissive_strength;
                 scratch.push(instance);
                 for (light, instances) in shadows.iter().zip(&mut nearby) {
                     // Compact each light's casters once for all six faces.
-                    let radius = asset.local_radius * transform.scale.abs().max_element();
+                    let mut radius = asset.local_radius * transform.scale.abs().max_element();
+                    if asset.vegetation.is_some() {
+                        radius += glam::vec2(instance.bend[0], instance.bend[1]).length()
+                            * (asset.local_radius - instance.bend[2]).max(0.0).powi(2);
+                    }
                     if id != Some(light.owner)
                         && transform.position.distance_squared(light.position)
                             <= (light.radius + radius).powi(2)
@@ -131,9 +152,11 @@ pub fn build(
 ) -> StaticModelResources {
     let shader_wgsl: &str = concat!(
         include_str!("../../../resources/shaders/atmosphere.wgsl"),
+        include_str!("../../../resources/shaders/shadow/cascades.wgsl"),
         include_str!("../../../resources/shaders/lights.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/model/lighting.wgsl"),
+        include_str!("../../../resources/shaders/vegetation.wgsl"),
         include_str!("../../../resources/shaders/model/static_model.wgsl"),
     );
 

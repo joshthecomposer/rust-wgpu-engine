@@ -31,8 +31,15 @@ pub struct AnimationTemplate {
     pub ragdoll: crate::ragdoll::Definition,
 }
 
+#[derive(Clone, Copy)]
+pub struct Vegetation {
+    pub base_y: f32,
+    pub bend_per_height: f32,
+}
+
 pub struct ModelAsset {
     pub local_radius: f32,
+    pub vegetation: Option<Vegetation>,
     pub model: Model,
     pub emissive_strength: f32,
     pub animation: Option<AnimationTemplate>,
@@ -104,10 +111,24 @@ impl WorldAssets {
             }
             let id = ModelId(models.len());
             model_ids.insert(name.clone(), id);
+            let flexibility = match name.as_str() {
+                "RedGrass01" | "GoldGrass01" => 0.38,
+                "Wheat" => 0.30,
+                "BareBush1" => 0.10,
+                "TreeFoliage" => 0.045,
+                _ => 0.0,
+            };
             let (min, max) = crate::wgpu_backend::mesh_slice::bounds(&model.vertices);
             let local_radius = min.abs().max(max.abs()).length();
+            let vegetation = (flexibility > 0.0).then(|| {
+                Vegetation {
+                    base_y: min.y,
+                    bend_per_height: flexibility / (max.y - min.y).max(0.001),
+                }
+            });
             models.push(ModelAsset {
                 local_radius,
+                vegetation,
                 model,
                 animation,
                 emissive_strength: ty.emissive_strength.unwrap_or_default().max(0.0),
@@ -116,11 +137,12 @@ impl WorldAssets {
                 // Every tuft is cut at the same local height. Share both GPU meshes.
                 let (root, top, pivot) =
                     crate::wgpu_backend::mesh_slice::halve(ctx.device, &models[id.0].model);
-                let mut store_part = |model| {
+                let mut store_part = |model, vegetation| {
                     let part = ModelId(models.len());
                     models.push(ModelAsset {
                         local_radius: local_radius * 2.0, // Clipped tops have a shifted pivot.
                         model,
+                        vegetation,
                         emissive_strength: 0.0,
                         animation: None,
                     });
@@ -129,8 +151,8 @@ impl WorldAssets {
                 grass_parts.insert(
                     id,
                     crate::grass::Parts {
-                        root: store_part(root),
-                        top: store_part(top),
+                        root: store_part(root, vegetation),
+                        top: store_part(top, None),
                         pivot,
                     },
                 );
@@ -147,6 +169,7 @@ impl WorldAssets {
         models.push(ModelAsset {
             local_radius: f32::INFINITY,
             model: terrain,
+            vegetation: None,
             emissive_strength: 0.0,
             animation: None,
         });

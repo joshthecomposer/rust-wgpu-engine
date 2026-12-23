@@ -18,6 +18,7 @@ struct InstanceInput {
     @location(6) mm1: vec4<f32>,
     @location(7) mm2: vec4<f32>,
     @location(8) mm3: vec4<f32>,
+    @location(10) bend: vec3<f32>,
 }
 
 @vertex
@@ -28,6 +29,6 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> @builtin(position) ve
         instance.mm2,
         instance.mm3,
     );
-    let world = model_matrix * vec4<f32>(model.position, 1.0);
+    let world = bent_position(model_matrix, model.position, instance.bend);
     return light.light_view_proj * world;
 }

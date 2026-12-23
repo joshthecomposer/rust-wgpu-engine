@@ -164,6 +164,7 @@ impl AlternateLighting {
 
 pub struct Lights {
     pub elapsed_seconds: f64,
+    pub wind_offset: glam::Vec2,
     pub fog_offsets: glam::Vec4,
     pub dir_light: DirLight,
     pub material: MaterialLighting,
@@ -174,9 +175,7 @@ pub struct Lights {
     alternate: AlternateLighting,
 
     pub point_shadows: bool,
-    pub near: f32,
-    pub far: f32,
-    pub bounds: f32,
+    pub shadow_distance: f32,
 
     pub bias_scalar: f32,
 
@@ -187,6 +186,7 @@ impl Lights {
     pub fn new() -> Self {
         Self {
             elapsed_seconds: 0.0,
+            wind_offset: glam::Vec2::ZERO,
             fog_offsets: glam::Vec4::ZERO,
             dir_light: DirLight::default_white(),
             material: MaterialLighting::default(),
@@ -197,9 +197,7 @@ impl Lights {
             alternate: AlternateLighting::daylight(),
 
             point_shadows: true,
-            near: 0.6,
-            far: 115.756,
-            bounds: 17.5,
+            shadow_distance: 90.0,
 
             bias_scalar: 0.002,
             dir_light_uniform: DirLightUniform::new(),
@@ -213,12 +211,11 @@ impl Lights {
     pub fn advance_time(&mut self, dt: f32) {
         self.elapsed_seconds += f64::from(dt);
         let fog = if self.daylight { self.day_fog } else { self.night_fog };
-        if !fog.wind_enabled {
-            return;
-        }
-        // Accumulate travel so changing wind speed or direction doesn't teleport the mist.
-        let travel = fog.wind_direction.normalize_or_zero() * fog.wind_speed.max(0.0)
-            * dt * fog.noise_scale.max(0.001);
+        // Vegetation follows world-space travel independently of the fog noise scale.
+        let displacement = fog.wind_velocity() * dt;
+        self.wind_offset = (self.wind_offset + displacement)
+            .rem_euclid(glam::Vec2::splat(64.0));
+        let travel = displacement * fog.noise_scale.max(0.001);
         let detail = (travel + travel.perp() * fog.turbulence.clamp(0.0, 1.0)) * 3.0;
         let step = glam::vec4(travel.x, travel.y, detail.x, detail.y);
         self.fog_offsets = (self.fog_offsets + step)

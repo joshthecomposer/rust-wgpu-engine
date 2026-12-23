@@ -249,11 +249,8 @@ impl EntityEditor {
                 ui.slider("Dir Light X", -1.0, 1.0, &mut lm.dir_light.direction.x);
                 ui.slider("Dir Light Y", -1.0, 1.0, &mut lm.dir_light.direction.y);
                 ui.slider("Dir Light Z", -1.0, 1.0, &mut lm.dir_light.direction.z);
-                ui.slider("Dir Light distance", 0.0, 100.0, &mut lm.dir_light.distance);
-
-                ui.slider("Ortho Near", 0.0, 10.0, &mut lm.near);
-                ui.slider("Ortho Far", 0.0, 500.0, &mut lm.far);
-                ui.slider("Bounds", 0.0, 100.0, &mut lm.bounds);
+                ui.slider("Shadow caster padding", 0.0, 100.0, &mut lm.dir_light.distance);
+                ui.slider("Shadow distance", 40.0, 200.0, &mut lm.shadow_distance);
 
                 ui.checkbox("Point light shadows", &mut lm.point_shadows);
                 if ui.is_item_hovered() {

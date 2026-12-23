@@ -13,7 +13,9 @@ use crate::{
 pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
     pub inv_proj: [[f32; 4]; 4],
-    pub light_view_proj: [[f32; 4]; 4],
+    pub light_view_proj: [[[f32; 4]; 4]; 3],
+    pub cascade_ends: glam::Vec4,
+    pub cascade_bias: glam::Vec4,
     pub eye_start: glam::Vec4,
     pub fog_color_density: glam::Vec4,
     pub fog_height: glam::Vec4,
@@ -35,7 +37,9 @@ impl CameraUniform {
         Self {
             view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
             inv_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
-            light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            light_view_proj: [glam::Mat4::IDENTITY.to_cols_array_2d(); 3],
+            cascade_ends: glam::Vec4::ZERO,
+            cascade_bias: glam::Vec4::ONE,
             eye_start: glam::Vec4::ZERO,
             fog_color_density: glam::Vec4::ZERO,
             fog_height: glam::Vec4::ZERO,
@@ -78,8 +82,8 @@ impl CameraUniform {
         self.inv_view_proj = Mat4::from_cols_array_2d(&self.view_proj)
             .inverse()
             .to_cols_array_2d();
-        // Cover the directional shadow region, independent of the distant sky.
-        let end = far.min(3.0 * lights.bounds);
+        // Keep the fog grid's sampling density independent of shadow distance.
+        let end = far.min(52.5);
         self.fog_height.w = (end - self.eye_start.w).max(0.0);
         self.shafts = (light.diffuse * fog.shaft_strength.max(0.0))
             .extend(fog.shaft_anisotropy.clamp(0.0, 0.9));

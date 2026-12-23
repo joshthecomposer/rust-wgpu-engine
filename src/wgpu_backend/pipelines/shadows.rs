@@ -1,7 +1,7 @@
 use wgpu::util::DeviceExt;
 
 use crate::{
-    camera::Camera,
+    camera::{Camera, CameraUniform},
     enums_types::InstanceUniform,
     lights::{Lights, PointShadow, MAX_POINT_SHADOWS},
     util::constants::{SHADOW_HEIGHT, SHADOW_WIDTH},
@@ -19,13 +19,8 @@ pub struct LightSpaceUniform {
     pub light_view_proj: [[f32; 4]; 4],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct ShadowSampleUniform {
-    pub bias_scalar: f32,
-    pub border_fallback: u32,
-    pub _pad: [u32; 2],
-}
+const CASCADES: usize = 3;
+const OVERLAP_START: f32 = 0.85;
 
 pub struct ShadowLayer {
     pub view: wgpu::TextureView,
@@ -36,13 +31,10 @@ pub struct ShadowLayer {
 pub struct ShadowResources {
     pub depth_texture: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
+    pub cascades: [ShadowLayer; CASCADES],
     pub point_faces: [[ShadowLayer; 6]; MAX_POINT_SHADOWS],
     pub point_view: wgpu::TextureView,
     pub point_sampler: wgpu::Sampler,
-    pub depth_sampler: wgpu::Sampler,
-    pub light_buffer: wgpu::Buffer,
-    pub light_bind_group: wgpu::BindGroup,
-    pub sample_buffer: wgpu::Buffer,
     pub static_pipeline: wgpu::RenderPipeline,
     pub animated_pipeline: wgpu::RenderPipeline,
 }
@@ -56,7 +48,7 @@ impl ShadowResources {
         let shadow_size = wgpu::Extent3d {
             width: SHADOW_WIDTH as u32,
             height: SHADOW_HEIGHT as u32,
-            depth_or_array_layers: 1,
+            depth_or_array_layers: CASCADES as u32,
         };
 
         let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -127,49 +119,9 @@ impl ShadowResources {
                 light_bind_group,
             }
         };
+        let cascades = std::array::from_fn(|i| make_layer(&depth_texture, i));
         let point_faces = std::array::from_fn(|i| {
             std::array::from_fn(|face| make_layer(&point_texture, 6 * i + face))
-        });
-
-        let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("shadow_depth_sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            compare: None,
-            ..Default::default()
-        });
-
-        let light_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("light_space_buffer"),
-            contents: bytemuck::bytes_of(&LightSpaceUniform {
-                light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
-            }),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-
-        let light_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("light_space_bind_group"),
-            layout: &shared.light_space,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: light_buffer.as_entire_binding(),
-            }],
-        });
-
-        let sample_uniform = ShadowSampleUniform {
-            bias_scalar: 0.002,
-            border_fallback: 0,
-            _pad: [0, 0],
-        };
-
-        let sample_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow_sample_buffer"),
-            contents: bytemuck::bytes_of(&sample_uniform),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
         let static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -186,8 +138,11 @@ impl ShadowResources {
             wgpu::ShaderModuleDescriptor {
                 label: Some("static_shadow_depth"),
                 source: wgpu::ShaderSource::Wgsl(
-                    include_str!("../../../resources/shaders/shadow/static_shadow_depth.wgsl")
-                        .into(),
+                    concat!(
+                        include_str!("../../../resources/shaders/vegetation.wgsl"),
+                        include_str!("../../../resources/shaders/shadow/static_shadow_depth.wgsl"),
+                    )
+                    .into(),
                 ),
             },
             Some("static_shadow_pipeline"),
@@ -221,13 +176,10 @@ impl ShadowResources {
         Self {
             depth_texture,
             depth_view,
+            cascades,
             point_faces,
             point_view,
             point_sampler,
-            depth_sampler,
-            light_buffer,
-            light_bind_group,
-            sample_buffer,
             static_pipeline,
             animated_pipeline,
         }
@@ -272,85 +224,67 @@ impl ShadowResources {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.depth_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.sample_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
                     resource: wgpu::BindingResource::TextureView(ao_depth),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 5,
+                    binding: 3,
                     resource: wgpu::BindingResource::TextureView(&self.point_view),
                 },
                 wgpu::BindGroupEntry {
-                    binding: 6,
+                    binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.point_sampler),
                 },
             ],
         })
     }
 
-    pub fn compute_light_space(lights: &Lights, camera: &Camera, alpha: f32) -> glam::Mat4 {
-        let near_plane = lights.near;
-        let far_plane = lights.far;
-        let half_bound = lights.bounds;
-
-        let light_dir = lights.dir_light.unit_direction();
-        let light_distance = lights.dir_light.distance;
-
-        // Match the interpolated view / instance transforms used during the scene pass.
-        let position = camera.prev_pos.lerp(camera.position, alpha);
-        let forward = camera.prev_forward.lerp(camera.forward, alpha).normalize();
-
-        let shadow_push = half_bound * 1.2;
-        let shadow_center = position + forward * shadow_push;
-        let light_pos = shadow_center + light_dir * light_distance;
-
-        // Vulkan-style depth [0, 1]; shaders remap XY only (see shadow_calculation in model WGSL).
-        let light_projection = glam::Mat4::orthographic_rh(
-            -half_bound,
-            half_bound,
-            -half_bound,
-            half_bound,
-            near_plane,
-            far_plane,
-        );
-
-        let up = if light_dir.y.abs() > 0.999 {
+    pub fn update_cascades(
+        &self,
+        queue: &wgpu::Queue,
+        lights: &Lights,
+        camera: &Camera,
+        uniform: &mut CameraUniform,
+    ) {
+        let end = lights.shadow_distance.min(camera.z_far);
+        let splits = glam::vec4(end * (12.0 / 90.0), end * (35.0 / 90.0), end, OVERLAP_START);
+        uniform.cascade_ends = splits;
+        uniform.cascade_bias.w = lights.bias_scalar;
+        let dir = lights.dir_light.unit_direction();
+        let up = if dir.y.abs() > 0.999 {
             glam::Vec3::Z
         } else {
             glam::Vec3::Y
         };
-        let light_view = glam::Mat4::look_at_rh(light_pos, shadow_center, up);
-
-        light_projection * light_view
-    }
-
-    pub fn write_light_space(&self, queue: &wgpu::Queue, light_space: glam::Mat4) {
-        queue.write_buffer(
-            &self.light_buffer,
-            0,
-            bytemuck::bytes_of(&LightSpaceUniform {
-                light_view_proj: light_space.to_cols_array_2d(),
-            }),
-        );
-    }
-
-    pub fn write_sample_uniforms(&self, queue: &wgpu::Queue, lights: &Lights) {
-        let border_fallback = 0u32;
-
-        queue.write_buffer(
-            &self.sample_buffer,
-            0,
-            bytemuck::bytes_of(&ShadowSampleUniform {
-                bias_scalar: lights.bias_scalar,
-                border_fallback,
-                _pad: [0, 0],
-            }),
-        );
+        let rotation = glam::Mat4::look_at_rh(glam::Vec3::ZERO, -dir, up);
+        let view_to_light = rotation * camera.view.inverse();
+        let slope_sq =
+            camera.projection.x_axis.x.recip().powi(2) + camera.projection.y_axis.y.recip().powi(2);
+        let mut near = camera.z_near;
+        for (i, layer) in self.cascades.iter().enumerate() {
+            let far = splits[i];
+            // A sphere around the eight slice corners keeps texel size stable
+            // during rotation. Equalize near/far corner distances where possible.
+            let center_depth = (0.5 * (near + far) * (1.0 + slope_sq)).min(far);
+            let radius = ((far - center_depth).powi(2) + far * far * slope_sq).sqrt() * 1.02;
+            let center = view_to_light.transform_point3(glam::vec3(0.0, 0.0, -center_depth));
+            let texel = 2.0 * radius / SHADOW_WIDTH as f32;
+            let xy = (center.truncate() / texel).round() * texel;
+            // Extend toward the light for casters outside the camera frustum.
+            let padding = lights.dir_light.distance.max(0.0);
+            let depth = 2.0 * radius + padding;
+            let origin = xy.extend(center.z + radius + padding);
+            let projection =
+                glam::Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.0, depth);
+            let matrix = projection * glam::Mat4::from_translation(-origin) * rotation;
+            uniform.light_view_proj[i] = matrix.to_cols_array_2d();
+            // Preserve the bias dial's original units (35 m wide, ~115 m deep).
+            uniform.cascade_bias[i] = (2.0 * radius / 35.0) * (115.0 / depth);
+            queue.write_buffer(
+                &layer.light_buffer,
+                0,
+                bytemuck::bytes_of(&uniform.light_view_proj[i]),
+            );
+            near = far * OVERLAP_START;
+        }
     }
 }

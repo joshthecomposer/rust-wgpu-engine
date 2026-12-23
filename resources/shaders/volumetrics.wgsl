@@ -1,7 +1,7 @@
 @group(0) @binding(15) var point_shadows: texture_depth_cube_array;
 @group(0) @binding(16) var point_comparison: sampler_comparison;
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
-@group(0) @binding(1) var shadow_depth: texture_depth_2d;
+@group(0) @binding(1) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var output_volume: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(3) var history_volume: texture_3d<f32>;
 @group(0) @binding(4) var history_sampler: sampler;
@@ -107,9 +107,7 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
     let jitter = temporal.jitter_weight.xyz;
     let sample_ray = view_ray((vec2<f32>(id.xy) + jitter.xy) / vec2<f32>(size.xy));
     let origin = camera.eye_start.xyz + sample_ray * camera.eye_start.w;
-    let light_origin = camera.light_view_proj * vec4<f32>(origin, 1.0);
-    let light_ray = camera.light_view_proj * vec4<f32>(sample_ray, 0.0);
-    let dims = vec2<f32>(textureDimensions(shadow_depth, 0));
+    let depth_per_meter = (camera.view_proj * vec4<f32>(sample_ray, 0.0)).w;
     let mask = column_lights(ray);
     let alignment = clamp(dot(ray, camera.light_direction_power.xyz), -1.0, 1.0);
     let g = camera.shafts.w;
@@ -135,19 +133,16 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
         let mist = camera.mist.x * (1.0 - smoothstep(0.0, 1.0, height));
         let extinction = (base + mist * step_length) * density;
         let next_transmission = transmission * exp(-extinction);
-        let p = light_origin.xyz + light_ray.xyz * mix(previous, span, jitter.z);
-        let shadow_uv = p.xy * vec2<f32>(0.5, -0.5) + 0.5;
-        let edge = min(shadow_uv, 1.0 - shadow_uv);
-        let margin = min(min(edge.x, edge.y), min(p.z, 1.0 - p.z));
         var incident = halo + point_scattering(center, mask);
         var lit = -1.0;
-        if margin > 0.0 && camera.scattering.w > 0.0 {
-            let depth = textureLoad(shadow_depth, vec2<i32>(shadow_uv * dims), 0);
-            let visible = select(0.0, 1.0, p.z <= depth + 0.0005);
+        if camera.scattering.w > 0.0 {
+            let travel = mix(previous, span, jitter.z);
+            let sample_world = origin + sample_ray * travel;
+            let view_depth = (camera.eye_start.w + travel) * depth_per_meter;
+            let visible = shadow_visibility(sample_world, view_depth, 0.0005, false);
             let old = history_at(center, f32(size.z - 1u));
             lit = select(visible, mix(visible, old, temporal.jitter_weight.w), old >= 0.0);
-            let fade = smoothstep(0.0, 0.06, margin);
-            incident += shafts * (lit * fade) - halo * ((1.0 - lit) * fade * camera.scattering.w);
+            incident += shafts * lit - halo * ((1.0 - lit) * camera.scattering.w);
         }
         scattering += incident * max(transmission - next_transmission, 0.0);
         textureStore(output_history, vec3<u32>(id.xy, i), vec4<f32>(lit));

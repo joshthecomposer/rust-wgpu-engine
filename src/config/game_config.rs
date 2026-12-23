@@ -143,6 +143,14 @@ impl Default for FogConfig {
 }
 
 impl FogConfig {
+    pub fn wind_velocity(&self) -> glam::Vec2 {
+        if self.wind_enabled {
+            self.wind_direction.normalize_or_zero() * self.wind_speed.max(0.0)
+        } else {
+            glam::Vec2::ZERO
+        }
+    }
+
     pub const NOISE_SIZE: u32 = 32;
     pub const DEFAULT_SHAFT_STRENGTH: f32 = 0.35;
 

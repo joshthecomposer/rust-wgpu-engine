@@ -45,6 +45,7 @@ impl Transform {
     pub fn to_instance_uniform(&self) -> InstanceUniform {
         InstanceUniform {
             emissive_strength: 0.0,
+            bend: [0.0; 3],
             model: (glam::Mat4::from_translation(self.position)
                 * glam::Mat4::from_quat(self.rotation)
                 * glam::Mat4::from_scale(self.scale))
@@ -66,6 +67,7 @@ impl Transform {
 pub struct InstanceUniform {
     model: [[f32; 4]; 4],
     pub emissive_strength: f32,
+    pub bend: [f32; 3],
 }
 
 impl InstanceUniform {
@@ -98,6 +100,11 @@ impl InstanceUniform {
                     offset: std::mem::offset_of!(Self, emissive_strength) as wgpu::BufferAddress,
                     shader_location: 9,
                     format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(Self, bend) as wgpu::BufferAddress,
+                    shader_location: 10,
+                    format: wgpu::VertexFormat::Float32x3,
                 },
             ],
         }

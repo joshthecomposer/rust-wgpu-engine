@@ -24,7 +24,7 @@ use crate::{
             hdr::{self, HdrCompositeParams, HdrResources},
             particles::{self, ParticleResources},
             ribbons::RibbonRenderer,
-            shadows::ShadowResources,
+            shadows::{ShadowLayer, ShadowResources},
             shared::{self, CameraBinding, DirLightBinding, SharedLayouts},
             skybox::{self, SkyboxResources},
             static_model::{self, StaticBatch, StaticModelResources},
@@ -466,12 +466,9 @@ impl Renderer {
     ) where
         F: FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::TextureView),
     {
-        let light_space = ShadowResources::compute_light_space(lights, camera, alpha);
-        self.shadows.write_light_space(&self.queue, light_space);
-        self.shadows.write_sample_uniforms(&self.queue, lights);
-
         let mut camera_uniform = camera.uniform;
-        camera_uniform.light_view_proj = light_space.to_cols_array_2d();
+        self.shadows
+            .update_cascades(&self.queue, lights, camera, &mut camera_uniform);
         let eye = camera.prev_pos.lerp(camera.position, alpha);
         let sky = self
             .skybox
@@ -510,6 +507,7 @@ impl Renderer {
             &self.queue,
             em,
             assets,
+            lights,
             self.render_gizmos,
             alpha,
             &mut self.world_draws.static_scratch,
@@ -548,15 +546,14 @@ impl Renderer {
             return;
         };
 
-        let mut draw_shadow = |view: &wgpu::TextureView,
-                               group: &wgpu::BindGroup,
+        let mut draw_shadow = |layer: &ShadowLayer,
                                statics: &[StaticBatch<'_>],
                                animated: &[AnimatedBatch<'_>]| {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view,
+                    view: &layer.view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -567,7 +564,7 @@ impl Renderer {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            shadow_pass.set_bind_group(0, group, &[]);
+            shadow_pass.set_bind_group(0, &layer.light_bind_group, &[]);
 
             self.static_model.draw_prepared(
                 &mut shadow_pass,
@@ -582,12 +579,9 @@ impl Renderer {
                 false,
             );
         };
-        draw_shadow(
-            &self.shadows.depth_view,
-            &self.shadows.light_bind_group,
-            &static_batches,
-            &animated_batches,
-        );
+        for cascade in &self.shadows.cascades {
+            draw_shadow(cascade, &static_batches, &animated_batches);
+        }
         let mut animated_casters = Vec::new();
         for (i, point) in points.iter().enumerate() {
             animated_casters.clear();
@@ -595,7 +589,7 @@ impl Renderer {
                 animated_batches.iter().copied().filter(|b| b.entity != point.owner),
             );
             for face in &self.shadows.point_faces[i] {
-                draw_shadow(&face.view, &face.light_bind_group, &casters[i], &animated_casters);
+                draw_shadow(face, &casters[i], &animated_casters);
             }
         }
 

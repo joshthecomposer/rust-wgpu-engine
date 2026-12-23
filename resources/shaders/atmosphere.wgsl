@@ -1,7 +1,9 @@
 struct CameraUniform {
     view_proj: mat4x4<f32>,
     inv_proj: mat4x4<f32>,
-    light_view_proj: mat4x4<f32>,
+    light_view_proj: array<mat4x4<f32>, 3>,
+    cascade_ends: vec4<f32>, // view depths and overlap start fraction
+    cascade_bias: vec4<f32>, // per-layer depth scales and surface bias
     eye_start: vec4<f32>,
     fog_color_density: vec4<f32>,
     fog_height: vec4<f32>,
