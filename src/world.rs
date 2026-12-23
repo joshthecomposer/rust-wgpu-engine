@@ -33,6 +33,7 @@ pub struct AnimationTemplate {
 
 pub struct ModelAsset {
     pub model: Model,
+    pub emissive_strength: f32,
     pub animation: Option<AnimationTemplate>,
 }
 
@@ -102,7 +103,11 @@ impl WorldAssets {
             }
             let id = ModelId(models.len());
             model_ids.insert(name.clone(), id);
-            models.push(ModelAsset { model, animation });
+            models.push(ModelAsset {
+                model,
+                animation,
+                emissive_strength: ty.emissive_strength.unwrap_or_default().max(0.0),
+            });
             if matches!(name.as_str(), "RedGrass01" | "GoldGrass01" | "Wheat") {
                 // Every tuft is cut at the same local height. Share both GPU meshes.
                 let (root, top, pivot) =
@@ -111,6 +116,7 @@ impl WorldAssets {
                     let part = ModelId(models.len());
                     models.push(ModelAsset {
                         model,
+                        emissive_strength: 0.0,
                         animation: None,
                     });
                     part
@@ -135,6 +141,7 @@ impl WorldAssets {
         let id = ModelId(models.len());
         models.push(ModelAsset {
             model: terrain,
+            emissive_strength: 0.0,
             animation: None,
         });
         Self {

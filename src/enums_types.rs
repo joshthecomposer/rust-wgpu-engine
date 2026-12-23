@@ -44,6 +44,7 @@ impl Transform {
     // Builds a model matrix from a transform for an instance
     pub fn to_instance_uniform(&self) -> InstanceUniform {
         InstanceUniform {
+            emissive_strength: 0.0,
             model: (glam::Mat4::from_translation(self.position)
                 * glam::Mat4::from_quat(self.rotation)
                 * glam::Mat4::from_scale(self.scale))
@@ -64,6 +65,7 @@ impl Transform {
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct InstanceUniform {
     model: [[f32; 4]; 4],
+    pub emissive_strength: f32,
 }
 
 impl InstanceUniform {
@@ -91,6 +93,11 @@ impl InstanceUniform {
                     offset: std::mem::size_of::<[f32; 12]>() as wgpu::BufferAddress,
                     shader_location: 8,
                     format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(Self, emissive_strength) as wgpu::BufferAddress,
+                    shader_location: 9,
+                    format: wgpu::VertexFormat::Float32,
                 },
             ],
         }

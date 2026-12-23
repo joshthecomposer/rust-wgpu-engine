@@ -37,6 +37,7 @@ struct VertexOutput {
 	@location(1) normal: vec4<f32>,
 	@location(2) world_position: vec4<f32>,
 	@location(3) frag_pos_light_space: vec4<f32>,
+	@location(4) @interpolate(flat) emissive_strength: f32,
 }
 
 struct InstanceInput {
@@ -44,6 +45,7 @@ struct InstanceInput {
 	@location(6) mm1: vec4<f32>,
 	@location(7) mm2: vec4<f32>,
 	@location(8) mm3: vec4<f32>,
+	@location(9) emissive_strength: f32,
 }
 
 @vertex
@@ -68,6 +70,7 @@ fn vs_main(
 	out.clip_position = camera.view_proj * world_pos;
 	out.frag_pos_light_space = camera.light_view_proj * world_pos;
 	out.uv = model.uv;
+	out.emissive_strength = instance.emissive_strength;
 
 	return out;
 }
@@ -140,7 +143,10 @@ fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
 	let visibility = ambient_visibility(in.clip_position, norm);
 	let local_light = point_irradiance(in.world_position.xyz, norm);
 	let light = ambient_light(norm) * visibility + s * diffuse.rgb + local_light;
-	return vec4<f32>(light * tex_sample.rgb, tex_sample.a);
+	// Use bright parts of the diffuse map as the emission mask. Emission
+	// bypasses shadows and AO but still feeds fog and HDR bloom.
+	let emission = in.emissive_strength * tex_sample.rgb * tex_sample.rgb;
+	return vec4<f32>(light * tex_sample.rgb + emission, tex_sample.a);
 
 }
 

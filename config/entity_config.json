@@ -1,5 +1,19 @@
 {
   "entity_types": {
+    "Obelisk": {
+      "rot_correction": [0.0, 0.0, 0.0, 1.0],
+      "rigid_body_type": "Fixed",
+      "scale_correction": [1.0, 1.0, 1.0],
+      "mesh_path": "resources/models/static/Obelisk/mesh.txt",
+      "hitbox": { "shape": "Mesh" },
+      "emissive_strength": 6.0,
+      "point_light": {
+        "offset": [0.0, 2.42, 0.0],
+        "color": [0.065, 0.54, 1.0],
+        "intensity": 96.0,
+        "radius": 8.0
+      }
+    },
     "SphereRock": {
       "rot_correction": [
         0.0,

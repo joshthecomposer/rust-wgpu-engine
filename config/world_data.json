@@ -68,7 +68,7 @@
       "faction": "World",
       "position": [
         36.701,
-        0.4,
+        2.6,
         48.459
       ],
       "rotation": [
@@ -480,18 +480,44 @@
       "pickup_range": null
     },
     {
-      "entity_type": "psx_knight",
-      "faction": "Player",
+      "entity_type": "Obelisk",
+      "faction": "World",
       "position": [
-        42.480785,
-        0.39872468,
-        56.009544
+        5.4,
+        0.4,
+        -0.8
       ],
       "rotation": [
         0.0,
-        -0.93304867,
         0.0,
-        0.3597501
+        0.0,
+        1.0
+      ],
+      "weapons": null,
+      "base_speed": null,
+      "health": null,
+      "max_health": null,
+      "mana": null,
+      "max_mana": null,
+      "level": null,
+      "name": null,
+      "jump_height": null,
+      "cleanup_timer": null,
+      "pickup_range": null
+    },
+    {
+      "entity_type": "psx_knight",
+      "faction": "Player",
+      "position": [
+        43.135246,
+        2.5987222,
+        50.806953
+      ],
+      "rotation": [
+        0.0,
+        0.83737206,
+        0.0,
+        0.5466334
       ],
       "weapons": null,
       "base_speed": 5.0,
@@ -509,15 +535,15 @@
       "entity_type": "OrcSword",
       "faction": "Item",
       "position": [
-        38.390884,
-        0.42407468,
-        49.522522
+        38.36038,
+        2.6240778,
+        49.467842
       ],
       "rotation": [
-        -0.013467531,
-        -0.013441543,
-        0.70695853,
-        0.706999
+        0.02703137,
+        0.027153593,
+        0.7065636,
+        0.7066116
       ],
       "weapons": null,
       "base_speed": null,

@@ -10,6 +10,9 @@ use crate::{
 /// Attached to an entity. Its transform supplies the light's world position.
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 pub struct PointLight {
+    /// Local offset from the entity origin. Projectiles default to their center.
+    #[serde(default)]
+    pub offset: Vec3,
     pub color: Vec3,
     pub intensity: f32,
     pub radius: f32,
@@ -231,7 +234,11 @@ impl DirLightUniform {
                 continue;
             };
             let prev = em.prev_transforms.get(entry.key()).unwrap_or(curr);
-            let position = prev.position.lerp(curr.position, alpha);
+            let mut position = prev.position.lerp(curr.position, alpha);
+            if light.offset != Vec3::ZERO {
+                let rotation = prev.rotation.slerp(curr.rotation, alpha);
+                position += rotation * (prev.scale.lerp(curr.scale, alpha) * light.offset);
+            }
             let distance = position.distance_squared(eye);
             let index = distances.partition_point(|&d| d <= distance);
             if index == MAX_POINT_LIGHTS {

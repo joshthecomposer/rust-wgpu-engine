@@ -51,10 +51,13 @@ impl StaticModelResources {
             assets.projectile_model_id()
         };
         for (model_id, transforms) in em.static_batches(hidden_model) {
-            let model = &assets.model(model_id).model;
+            let asset = assets.model(model_id);
+            let model = &asset.model;
             let batch_start = scratch.len();
             for (prev, curr) in transforms {
-                scratch.push(Transform::interpolated(prev, curr, alpha).to_instance_uniform());
+                let mut instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+                instance.emissive_strength = asset.emissive_strength;
+                scratch.push(instance);
             }
             let count = scratch.len() - batch_start;
             if count == 0 {

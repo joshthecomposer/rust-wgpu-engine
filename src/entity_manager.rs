@@ -619,6 +619,9 @@ impl EntityManager {
         };
         self.transforms.insert(parent_id, transform.clone());
 
+        if let Some(light) = archetype.point_light {
+            self.point_lights.insert(parent_id, light);
+        }
         let model_id = assets.model_id(&instance.entity_type);
         self.model_ids.insert(parent_id, model_id);
         if let Some(parts) = assets.grass_parts.get(&model_id) {
