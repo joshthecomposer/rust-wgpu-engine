@@ -423,10 +423,10 @@ impl Animation {
         next_clip: &AnimationClip,
         root_motion_state: &mut RootMotionState,
         mask: Option<&[f32]>,
-    ) {
+    ) -> bool {
         if let Some(hold_frame) = self.hold_frame {
             if self.current_segment.get() == hold_frame && self.do_hold {
-                return;
+                return false;
             }
         }
 
@@ -439,7 +439,7 @@ impl Animation {
             self.lod_counter = self.lod_counter.wrapping_add(1);
 
             if (self.lod_counter % (skip + 1)) != 0 {
-                return;
+                return false;
             }
         }
 
@@ -456,6 +456,7 @@ impl Animation {
             root_motion_state,
             mask,
         );
+        true
     }
 }
 

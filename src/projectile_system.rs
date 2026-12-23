@@ -67,6 +67,7 @@ fn spawn_projectiles(
             continue;
         }
 
+        let pitch = animator.aim_pitch;
         let Some(sphere_id) = em.create_sphere_projectile_from_weapon(parent_id, id, ps, assets)
         else {
             continue;
@@ -92,8 +93,13 @@ fn spawn_projectiles(
         }
 
         let yaw = em.yaws.get(parent_id).unwrap();
-        // direction * something
-        let v = vec3(yaw.sin() * 50.0, 3.0, yaw.cos() * 50.0);
+        // Keep the existing launch lift and horizontal aiming controls.
+        let horizontal = 50.0 * pitch.cos();
+        let v = vec3(
+            yaw.sin() * horizontal,
+            3.0 + 50.0 * pitch.sin(),
+            yaw.cos() * horizontal,
+        );
 
         cmds.impulse(
             sphere_id,

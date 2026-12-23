@@ -12,6 +12,8 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct Animator {
+    pub(super) fresh_pose: bool,
+    pub aim_pitch: f32,
     pub(super) foot_ik: super::foot_ik::State,
     pub upper_body_layer: super::upper_body_layer::UpperBodyLayer,
     pub current_animation: AnimationType,
@@ -25,6 +27,8 @@ pub struct Animator {
 impl Animator {
     pub fn new() -> Self {
         Self {
+            fresh_pose: false,
+            aim_pitch: 0.0,
             foot_ik: Default::default(),
             upper_body_layer: Default::default(),
             current_animation: AnimationType::Idle,
@@ -114,7 +118,7 @@ impl Animator {
         library: &super::animation::AnimationLibrary,
         dt: f32,
     ) {
-        self.foot_ik.fresh_idle = false;
+        self.fresh_pose = false;
         self.root_motion_state.begin_frame();
         if self.update_upper_body_layer(skellington, library, dt) {
             return;
@@ -141,7 +145,7 @@ impl Animator {
 
         if curr_key != next_key {
             if let Some((current, next)) = self.animations.get_pair_mut(&curr_key, &next_key) {
-                current.update_blended(
+                self.fresh_pose = current.update_blended(
                     skellington,
                     next,
                     self.blend_factor,
@@ -153,12 +157,12 @@ impl Animator {
                 );
             }
         } else if let Some(current) = self.animations.get_mut(&curr_key) {
-            self.foot_ik.fresh_idle = current.update_single(
+            self.fresh_pose = current.update_single(
                 skellington,
                 dt,
                 &library.clips[&curr_key],
                 &mut self.root_motion_state,
-            ) && curr_key == AnimationType::Idle;
+            );
         }
     }
 

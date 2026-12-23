@@ -10,7 +10,6 @@ use rapier3d::prelude::{InteractionGroups, QueryFilter, Ray};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct State {
-    pub(super) fresh_idle: bool,
     contacts: Option<[Contact; 2]>,
 }
 
@@ -152,7 +151,7 @@ pub fn update(
             state.contacts = None;
             continue;
         }
-        if !state.fresh_idle {
+        if !animator.fresh_pose {
             continue;
         }
         let (Some(t), Some(handle), Some(clip)) = (

@@ -1,5 +1,6 @@
 use super::{animator::Animator, skellington::Bone};
 use crate::{enums_types::AnimationType, util::data_structure::HashMapGetPairMut};
+use glam::{Mat4, Quat};
 
 use AnimationType::{Freefall, Idle, Jump, Run};
 
@@ -39,7 +40,56 @@ fn resolve_mask(
     }
 }
 
+// Share the bend across the spine. Each joint pivots around its animated
+// position, and the arms and weapon inherit the accumulated rotation.
+fn tilt_spine(bone: &mut Bone, skin: &mut [Mat4], spine: &[usize], turn: Quat, parent: Mat4) {
+    let mut delta = parent;
+    if spine.contains(&bone.id) {
+        let pivot = bone.global_transform.w_axis.truncate();
+        delta *= Mat4::from_rotation_translation(turn, pivot - turn * pivot);
+    }
+    if delta != Mat4::IDENTITY {
+        bone.global_transform = delta * bone.global_transform;
+        skin[bone.id] = bone.global_transform * bone.offset;
+    }
+    for child in &mut bone.children {
+        tilt_spine(child, skin, spine, turn, delta);
+    }
+}
+
 impl Animator {
+    pub(super) fn apply_aim_pitch(&mut self, root: &mut Bone, spine: &[usize], pitch: f32) {
+        self.aim_pitch = 0.0;
+        if pitch == 0.0 || spine.is_empty() || !self.fresh_pose {
+            return;
+        }
+        let shooting = |clip| {
+            if self.animations[&clip].projectile_frame.is_some() {
+                1.0
+            } else {
+                0.0
+            }
+        };
+        let weight = if let Some(swing) = self.upper_body_layer.swing {
+            shooting(swing) * self.upper_body_layer.weight
+        } else {
+            shooting(self.current_animation) * (1.0 - self.blend_factor)
+                + shooting(self.next_animation) * self.blend_factor
+        };
+        if weight == 0.0 {
+            return;
+        }
+        self.aim_pitch = pitch.clamp(-30_f32.to_radians(), 35_f32.to_radians()) * weight;
+        // Model forward is +Z, so a negative X rotation raises the staff.
+        let turn = Quat::from_rotation_x(-self.aim_pitch / spine.len() as f32);
+        let pose = &mut self
+            .animations
+            .get_mut(&self.current_animation)
+            .unwrap()
+            .current_pose;
+        tilt_spine(root, pose, spine, turn, Mat4::IDENTITY);
+    }
+
     pub fn cancel_upper_body_layer(&mut self) {
         self.upper_body_layer.swing = None;
         self.upper_body_layer.air_base = None;
@@ -116,7 +166,7 @@ impl Animator {
             return false;
         }
         let (lower, swing) = self.animations.get_pair_mut(&base, &clip).unwrap();
-        lower.update_blended(
+        self.fresh_pose = lower.update_blended(
             skeleton,
             swing,
             layer.weight,

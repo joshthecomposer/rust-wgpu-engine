@@ -378,10 +378,17 @@ impl Game {
 
                 items::update(&mut self.world.ecs, &mut self.physics);
 
+                // Third-person pitch describes the camera's height above its target.
+                let aim_pitch = if self.world.camera.move_state == CameraState::Third {
+                    -(self.world.camera.pitch as f32).to_radians()
+                } else {
+                    0.0
+                };
                 animation_system::update(
                     &mut self.world.ecs,
                     &self.assets,
                     &mut self.command_buffer,
+                    aim_pitch,
                     self.time.fixed_dt,
                 );
 

@@ -13,6 +13,7 @@ pub fn update(
     em: &mut EntityManager,
     assets: &crate::world::WorldAssets,
     cmds: &mut CommandBuffer,
+    player_aim_pitch: f32,
     dt: f32,
 ) {
     // Several simulation ticks may precede one render frame. Only the last
@@ -121,6 +122,10 @@ pub fn update(
         }
     }
 
+    let player_position = em
+        .get_player_id()
+        .and_then(|player| em.transforms.get(player))
+        .map(|transform| transform.position);
     for entry in em.skellingtons.iter_mut() {
         let id = entry.key();
         if em.ragdolls.contains(id) {
@@ -136,6 +141,26 @@ pub fn update(
             .map(|run| run.current_segment.get());
         animator.update(skellington, &template.library, dt);
 
+        let weapon = em.active_items.get(id).and_then(|items| items.right_hand);
+        let weapon_type = weapon
+            .and_then(|w| em.entity_types.get(w))
+            .map(String::as_str);
+        let pitch = match weapon_type {
+            Some("FireStaff") if em.player_controllers.contains(id) => player_aim_pitch,
+            Some("FireStaff" | "IceStaff" | "Staff") if em.enemy_controllers.contains(id) => {
+                // Compare actor origins so a level shot retains its normal launch lift.
+                match (player_position, em.transforms.get(id)) {
+                    (Some(target), Some(caster)) => {
+                        let delta = target - caster.position;
+                        delta.y.atan2(delta.x.hypot(delta.z))
+                    }
+                    _ => 0.0,
+                }
+            }
+            _ => 0.0,
+        };
+        animator.apply_aim_pitch(skellington, &template.library.rig.spine, pitch);
+
         let anim = animator.get_next_animation().unwrap();
 
         let mut swing_active = false;
@@ -147,7 +172,7 @@ pub fn update(
             }
         }
 
-        if let Some(weapon) = em.active_items.get(id).and_then(|items| items.right_hand) {
+        if let Some(weapon) = weapon {
             queue_weapon_effects(&anim.weapon_effects, weapon, cmds);
             if swing_active && anim.weapon_effects.weapon_trail.is_none() {
                 if let Some(name) = em
