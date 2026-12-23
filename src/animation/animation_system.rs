@@ -196,7 +196,7 @@ pub fn update(
         for (source, running) in std::iter::once(target).chain(legs) {
             let current = source.current_segment.get();
             for os in &source.one_shots {
-                let footstep = os.sound_type == SoundType::Footstep;
+                let footstep = matches!(os.sound_type, SoundType::Footstep | SoundType::TickStep);
                 if running && layered_run && !footstep {
                     continue;
                 }
@@ -211,7 +211,9 @@ pub fn update(
                     continue;
                 }
                 let position = em.transforms.get(id).unwrap().position;
-                if footstep && em.factions.get(id).is_some_and(|f| f == "Player") {
+                if os.sound_type == SoundType::Footstep
+                    && em.factions.get(id).is_some_and(|f| f == "Player")
+                {
                     cmds.sound.push(SoundCmd {
                         kind: SoundKind::PlayerFootstep(position),
                     });

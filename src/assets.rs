@@ -118,8 +118,8 @@ fn preloaded_browser_asset(path: &str) -> Option<Vec<u8>> {
 const DEFAULT_GAME_CONFIG_JSON: &str = r#"{
   "game_title": "Spaghetti Engine",
   "cell_size": 1.0,
-  "win_width": 1280.0,
-  "win_height": 720.0,
+  "win_width": 2560.0,
+  "win_height": 1440.0,
   "window_mode": "Windowed",
   "grid_height": 100,
   "grid_width": 100,

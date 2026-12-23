@@ -423,8 +423,14 @@ pub struct PhysicsHandle {
 #[derive(Clone, Debug, PartialEq, Hash, Eq, Deserialize, Serialize)]
 pub enum SoundType {
     Footstep,
+    TickStep,
+    TickLand,
     MooseHuff,
     Music,
+    Ambience,
+    Wind,
+    StartGame,
+    StartWave,
     Jump,
     Land,
     StopRunning,
@@ -437,8 +443,14 @@ impl Display for SoundType {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             SoundType::Footstep => write!(f, "Footstep"),
+            SoundType::TickStep => write!(f, "TickStep"),
+            SoundType::TickLand => write!(f, "TickLand"),
             SoundType::MooseHuff => write!(f, "MooseHuff"),
             SoundType::Music => write!(f, "Music"),
+            SoundType::Ambience => write!(f, "Ambience"),
+            SoundType::Wind => write!(f, "Wind"),
+            SoundType::StartGame => write!(f, "StartGame"),
+            SoundType::StartWave => write!(f, "StartWave"),
             SoundType::Jump => write!(f, "Jump"),
             SoundType::Land => write!(f, "Land"),
             SoundType::StopRunning => write!(f, "StopRunning"),
@@ -453,8 +465,14 @@ impl SoundType {
     pub fn from_str(input: &str) -> Option<Self> {
         match input {
             "Footstep" => Some(SoundType::Footstep),
+            "TickStep" => Some(SoundType::TickStep),
+            "TickLand" => Some(SoundType::TickLand),
             "MooseHuff" => Some(SoundType::MooseHuff),
             "Music" => Some(SoundType::Music),
+            "Ambience" => Some(SoundType::Ambience),
+            "Wind" => Some(SoundType::Wind),
+            "StartGame" => Some(SoundType::StartGame),
+            "StartWave" => Some(SoundType::StartWave),
             "Bloop" => Some(SoundType::Bloop),
             "LaunchFireball" => Some(SoundType::LaunchFireball),
             "Whee" => Some(SoundType::Whee),

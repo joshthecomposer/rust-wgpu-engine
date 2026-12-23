@@ -223,7 +223,7 @@ impl SoundManager {
                     self.play_sound_3d(SoundType::Footstep, &p, true);
                 }
                 SoundKind::Sound2d(t) => {
-                    self.play_sound_2d(t);
+                    self.retrigger_2d(t);
                 }
                 SoundKind::Sound3dContinuous(t, eid) => {
                     self.start_continuous_entity_sound_3d(t, eid, em);
@@ -481,6 +481,9 @@ impl SoundManager {
     }
 
     pub fn play_sound_2d(&mut self, sound_type: SoundType) {
+        if self.active_sounds.contains_key(&sound_type) {
+            return;
+        }
         let sound_data = match self.sounds.get(&sound_type) {
             Some(data) => data,
             None => {
@@ -493,14 +496,14 @@ impl SoundManager {
             let create_result =
                 FMOD_Studio_EventDescription_CreateInstance(sound_data.description, &mut instance);
             if create_result != 0 {
-                eprintln!("Failed to create event instance: {}", create_result)
-            }
-            if self.active_sounds.contains_key(&sound_type) {
+                eprintln!("Failed to create event instance: {}", create_result);
                 return;
             }
             let play_result = FMOD_Studio_EventInstance_Start(instance);
             if play_result != 0 {
                 eprintln!("FMOD sound failed to start: {}", play_result);
+                FMOD_Studio_EventInstance_Release(instance);
+                return;
             }
             self.active_sounds.insert(sound_type, instance);
         }
@@ -618,7 +621,12 @@ impl SoundManager {
                     self.play_sound_3d(SoundType::Footstep, &p, true);
                 }
                 SoundKind::Sound2d(t) => {
-                    self.play_sound_2d(t);
+                    if web_fmod_bridge::bridge_is_ready() {
+                        self.retrigger_2d(t);
+                    } else {
+                        // The Play click can also start asynchronous FMOD initialization.
+                        cmds.sound2d(t);
+                    }
                 }
                 SoundKind::Sound3dContinuous(t, eid) => {
                     self.start_continuous_entity_sound_3d(t, eid, em);
@@ -901,6 +909,12 @@ impl SoundManager {
 }
 
 impl SoundManager {
+    // Keep cues stoppable on quit, but release the previous instance before replay.
+    fn retrigger_2d(&mut self, sound_type: SoundType) {
+        self.stop_sound(&sound_type);
+        self.play_sound_2d(sound_type);
+    }
+
     pub fn stop_world_sounds(&mut self) {
         for id in self.active_3d_sounds.keys().copied().collect::<Vec<_>>() {
             self.cleanup_entity_sounds(id);

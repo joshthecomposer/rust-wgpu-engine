@@ -188,7 +188,11 @@ impl Definition {
         let mut def = Self::default();
         def.parts.push(Part {
             bone: root.id,
-            shape: SharedShape::capsule([0., 0.37, -0.28].into(), [0., 0.37, 0.28].into(), 0.29),
+            shape: SharedShape::capsule(
+                (Vec3::new(0., 0.37, -0.28) * scale).into(),
+                (Vec3::new(0., 0.37, 0.28) * scale).into(),
+                0.29 * scale.x,
+            ),
             mass: 15.0,
             parent: None,
         });
@@ -243,7 +247,7 @@ impl Definition {
         self.owners[bone.id] = index;
         self.parts.push(Part {
             bone: bone.id,
-            shape: SharedShape::capsule((end * 0.15).into(), (end * 0.85).into(), 0.045),
+            shape: SharedShape::capsule((end * 0.15).into(), (end * 0.85).into(), 0.045 * scale.x),
             mass: 0.8,
             parent: Some((parent, profile, joint)),
         });

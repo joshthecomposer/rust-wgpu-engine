@@ -109,6 +109,12 @@ impl CommandBuffer {
         });
     }
 
+    pub fn sound2d(&mut self, sound_type: SoundType) {
+        self.sound.push(SoundCmd {
+            kind: SoundKind::Sound2d(sound_type),
+        });
+    }
+
     pub fn sound3d(&mut self, sound_type: SoundType, position: Vec3) {
         self.sound.push(SoundCmd {
             kind: SoundKind::Sound3d(sound_type, position),

@@ -1,9 +1,9 @@
 use super::enemy_behavior_tree::ActionKind;
 use crate::{
-    command_buffer::{CommandBuffer, ImpulseKind},
+    command_buffer::{CommandBuffer, ImpulseKind, PartCmd, PartKind},
     damage_resolution_system::{apply_damage_payload, basic_payload},
     entity_manager::EntityManager,
-    enums_types::{AnimationType, DamageSource, LifeState, ANIMATION_EPSILON},
+    enums_types::{AnimationType, DamageSource, LifeState, SoundType, ANIMATION_EPSILON},
     physics::PhysicsState,
     util::constants::GROUP_TERRAIN,
     world::WorldAssets,
@@ -112,7 +112,7 @@ pub fn update(
         let frame = clip.current_segment.get();
         let finished = clip.current_time >= clip.duration - ANIMATION_EPSILON;
         if lunge {
-            let mut landed = false;
+            let mut landing_point = None;
             let mut hit_player = false;
             if matches!(state.phase, Phase::Airborne | Phase::Released) {
                 for pair in ps.narrow_phase.contact_pairs_with(ph.collider) {
@@ -129,7 +129,8 @@ pub fn update(
                     }
                     // A player hit can happen mid-flight. Wait for actual ground
                     // contact, ignoring the takeoff step and vertical walls.
-                    if frame > 20
+                    if landing_point.is_none()
+                        && frame > 20
                         && ps.collider_set.get(other).is_some_and(|c| {
                             c.collision_groups().memberships.bits() & GROUP_TERRAIN != 0
                         })
@@ -139,9 +140,12 @@ pub fn update(
                         } else {
                             1.0
                         };
-                        landed |= pair.manifolds.iter().any(|m| {
-                            m.data.normal.y * sign > 0.3 && !m.data.solver_contacts.is_empty()
-                        });
+                        landing_point = pair
+                            .manifolds
+                            .iter()
+                            .filter(|m| m.data.normal.y * sign > 0.3)
+                            .find_map(|m| m.data.solver_contacts.first())
+                            .map(|contact| Vec3::from(contact.point.coords));
                     }
                 }
             }
@@ -162,7 +166,13 @@ pub fn update(
                     state.phase = Phase::Released;
                 }
             }
-            if landed {
+            if let Some(point) = landing_point {
+                cmds.sound3d(SoundType::TickLand, point);
+                cmds.particles.push(PartCmd {
+                    name: "DesertLand".to_string(),
+                    direction: Vec3::Y,
+                    kind: PartKind::WorldOrigin(point),
+                });
                 rb.set_enabled_rotations(true, true, true, true);
                 state.phase = Phase::Tumble(1.5);
             } else if hit_player {
@@ -192,7 +202,7 @@ pub fn update(
                     );
                 }
             }
-            if landed {
+            if landing_point.is_some() {
                 crate::ragdoll::start_tumble(em, ps, id, assets);
             }
             continue;
@@ -215,12 +225,12 @@ pub fn update(
             continue;
         };
         let jaw = transform.position
-            + transform.rotation * mouth.global_transform.transform_point3(Vec3::ZERO);
+            + transform.rotation * (transform.scale * mouth.global_transform.w_axis.truncate());
         let collider = &ps.collider_set[target.collider];
         if collider
             .shape()
             .distance_to_point(collider.position(), &jaw.into(), true)
-            <= 0.42
+            <= 0.42 * transform.scale.z
         {
             state.hit = true;
             apply_damage_payload(

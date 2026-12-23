@@ -101,7 +101,7 @@ impl EntityEditor {
             }
         }
         changed |= ui.checkbox("Animate fog", &mut fog.wind_enabled);
-        changed |= ui.slider("Wind speed", 0.0, 15.0, &mut fog.wind_speed);
+        changed |= ui.slider("Wind speed", 0.0, 60.0, &mut fog.wind_speed);
         changed |= ui.slider("Wind X", -1.0, 1.0, &mut fog.wind_direction.x);
         changed |= ui.slider("Wind Z", -1.0, 1.0, &mut fog.wind_direction.y);
         changed |= ui.slider("Noise strength", 0.0, 1.0, &mut fog.noise_strength);

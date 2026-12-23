@@ -167,6 +167,31 @@ impl ApplicationHandler for App {
             ))
             .with_resizable(true);
 
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use winit::{dpi::PhysicalSize, window::Fullscreen};
+
+            let fullscreen = match config.window_mode.as_str() {
+                "Fullscreen" => {
+                    let monitor = event_loop.primary_monitor();
+                    let size = PhysicalSize::new(config.win_width as u32, config.win_height as u32);
+                    let mode = monitor.as_ref().and_then(|display| {
+                        display
+                            .video_modes()
+                            .filter(|mode| mode.size() == size)
+                            .max_by_key(|mode| mode.refresh_rate_millihertz())
+                    });
+                    Some(match mode {
+                        Some(mode) => Fullscreen::Exclusive(mode),
+                        None => Fullscreen::Borderless(monitor),
+                    })
+                }
+                "Borderless" => Some(Fullscreen::Borderless(event_loop.primary_monitor())),
+                _ => None,
+            };
+            window_attrs = window_attrs.with_fullscreen(fullscreen);
+        }
+
         #[cfg(target_arch = "wasm32")]
         {
             use wasm_bindgen::JsCast;

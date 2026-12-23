@@ -3,16 +3,16 @@
     "BloodsacCrawler": {
       "rot_correction": [0.0, 0.0, 0.0, 1.0],
       "rigid_body_type": null,
-      "scale_correction": [1.0, 1.0, 1.0],
+      "scale_correction": [0.5, 0.5, 0.5],
       "mesh_path": "resources/models/animated/BloodsacCrawler/mesh.txt",
       "bone_path": "resources/models/animated/BloodsacCrawler/mesh.txt",
       "animation_properties": [
         { "name": "Idle", "one_shots": {}, "reset_on_change": false },
-        { "name": "Run", "one_shots": {}, "reset_on_change": false },
+        { "name": "Run", "one_shots": { "TickStep": [8, 15, 23, 30] }, "reset_on_change": false },
         { "name": "Bite", "one_shots": {}, "hurtbox_activation": [[34, 43]] },
         { "name": "Lunge", "one_shots": {}, "do_root_motion": false }
       ],
-      "hitbox": { "shape": "Pill", "r": 0.4, "h": 0.85 },
+      "hitbox": { "shape": "Pill", "r": 0.2, "h": 0.425 },
       "total_mass": 25.0,
       "root_bone": "Root"
     },

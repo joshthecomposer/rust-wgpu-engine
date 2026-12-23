@@ -11,7 +11,7 @@ use crate::command_buffer::CommandBuffer;
 use crate::config::game_config::GameConfig;
 use crate::config::sound_config::SoundConfig;
 use crate::config::Config;
-use crate::enums_types::{CameraState, CursorMode};
+use crate::enums_types::{CameraState, CursorMode, SoundType};
 use crate::input::{self, InputState};
 use crate::lights::DirLightUniform;
 use crate::physics::PhysicsState;
@@ -310,6 +310,7 @@ impl Game {
             self.render();
             self.input.update_ui();
             if play {
+                self.command_buffer.sound2d(SoundType::StartGame);
                 self.input = InputState::new();
                 self.enter_world();
             }
@@ -384,6 +385,7 @@ impl Game {
                     &mut self.world.ecs,
                     &self.assets,
                     &mut self.physics,
+                    &mut self.command_buffer,
                     self.time.fixed_dt,
                     self.phase == GamePhase::Playing && self.config.spawn_system_enabled,
                 );
@@ -761,6 +763,9 @@ impl Game {
             &self.input,
             self.platform.fb_width as f32 / self.platform.fb_height as f32,
         );
+        // The web audio bridge may become ready after entering the world.
+        self.sound.play_sound_2d(SoundType::Ambience);
+        self.sound.play_sound_2d(SoundType::Wind);
         self.sound.update(
             &self.world.camera,
             &mut self.command_buffer,

@@ -8,9 +8,11 @@ use rapier3d::prelude::{Group, InteractionGroups, QueryFilter, Ray};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    command_buffer::CommandBuffer,
     config::{world_data::EntityInstance, Config},
     debug::gizmos::Dimension,
     entity_manager::EntityManager,
+    enums_types::SoundType,
     physics::PhysicsState,
     state_machines::enemy::EnemyProfile,
     util::constants::GROUP_TERRAIN,
@@ -49,6 +51,7 @@ impl SpawnManager {
         em: &mut EntityManager,
         assets: &crate::world::WorldAssets,
         ps: &mut PhysicsState,
+        cmds: &mut CommandBuffer,
         dt: f32,
         enabled: bool,
     ) {
@@ -66,6 +69,9 @@ impl SpawnManager {
 
         if !curr.spawned && self.next_round_accumulator >= self.next_round_ttl {
             Self::spawn_enemies(&curr, em, assets, ps);
+            if !em.current_round_enemies.is_empty() {
+                cmds.sound2d(SoundType::StartWave);
+            }
             curr.spawned = true;
             self.next_round_accumulator = 0.0;
             return;

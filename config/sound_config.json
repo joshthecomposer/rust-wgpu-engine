@@ -1,10 +1,16 @@
 {
   "sounds": {
     "Footstep": "event:/footstep",
+    "TickStep": "event:/tick_step",
+    "TickLand": "event:/tick_land",
     "Jump": "event:/jump",
     "Bloop": "event:/bloop",
     "MooseHuff": "event:/moose3D",
     "Music": "event:/music",
+    "Ambience": "event:/ambience",
+    "Wind": "event:/wind",
+    "StartGame": "event:/start_game",
+    "StartWave": "event:/start_wave",
     "StopRunning": "event:/stop_running",
     "Land": "event:/land",
     "LaunchFireball": "event:/launch_fireball",

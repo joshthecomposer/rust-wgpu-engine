@@ -59,7 +59,7 @@
       0.3499999940395355
     ],
     "wind_enabled": true,
-    "wind_speed": 1.5
+    "wind_speed": 48.0
   },
   "debug_mode": true,
   "directional_light": {
@@ -104,7 +104,7 @@
       0.20800000429153442
     ],
     "wind_enabled": true,
-    "wind_speed": 2.131999969482422
+    "wind_speed": 48.0
   },
   "font_family": "Weiholmir",
   "fps_counter": true,
@@ -146,7 +146,7 @@
   "spawn_system_enabled": true,
   "vsync": true,
   "webgl_compatibility_mode": false,
-  "win_height": 1080.0,
-  "win_width": 1920.0,
-  "window_mode": "Windowed"
+  "win_height": 1440.0,
+  "win_width": 2560.0,
+  "window_mode": "Fullscreen"
 }

@@ -8,7 +8,7 @@
     { "node_type": "Selector", "children": [5, 9, 6] },
     { "node_type": "Sequence", "children": [7, 8] },
     { "node_type": "Action", "action": "ChasePlayer" },
-    { "node_type": "Condition", "condition": { "Within": { "distance": 1.5 } } },
+    { "node_type": "Condition", "condition": { "Within": { "distance": 0.75 } } },
     { "node_type": "Action", "action": "Bite" },
     { "node_type": "Sequence", "children": [10, 11, 12] },
     { "node_type": "Condition", "condition": { "Within": { "distance": 6.0 } } },
