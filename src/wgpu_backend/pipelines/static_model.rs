@@ -2,6 +2,7 @@ use std::mem::size_of;
 
 use crate::{
     entity_manager::EntityManager,
+    lights::{PointShadow, MAX_POINT_SHADOWS},
     enums_types::{InstanceUniform, Transform},
     wgpu_backend::{
         model::{DrawDepthOnly, DrawModel, Model},
@@ -37,12 +38,14 @@ impl StaticModelResources {
         alpha: f32,
         scratch: &mut Vec<InstanceUniform>,
         out: &mut Vec<StaticBatch<'a>>,
+        shadows: &[PointShadow],
+        casters: &mut [Vec<StaticBatch<'a>>; MAX_POINT_SHADOWS],
     ) {
         scratch.clear();
         out.clear();
 
         let stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
-        let mut offset: wgpu::BufferAddress = 0;
+        let mut nearby: [Vec<InstanceUniform>; MAX_POINT_SHADOWS] = Default::default();
 
         // Both the shadow and scene passes consume these batches.
         let hidden_model = if render_gizmos {
@@ -54,33 +57,45 @@ impl StaticModelResources {
             let asset = assets.model(model_id);
             let model = &asset.model;
             let batch_start = scratch.len();
-            for (prev, curr) in transforms {
-                let mut instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+            for (id, prev, curr) in transforms {
+                let transform = Transform::interpolated(prev, curr, alpha);
+                let mut instance = transform.to_instance_uniform();
                 instance.emissive_strength = asset.emissive_strength;
                 scratch.push(instance);
+                for (light, instances) in shadows.iter().zip(&mut nearby) {
+                    // Compact each light's casters once for all six faces.
+                    let radius = asset.local_radius * transform.scale.abs().max_element();
+                    if id != Some(light.owner)
+                        && transform.position.distance_squared(light.position)
+                            <= (light.radius + radius).powi(2)
+                    {
+                        instances.push(instance);
+                    }
+                }
             }
             let count = scratch.len() - batch_start;
             if count == 0 {
                 continue;
             }
 
-            let bytes = bytemuck::cast_slice(&scratch[batch_start..]);
-            let batch_bytes = bytes.len() as wgpu::BufferAddress;
-
-            debug_assert!(
-                offset + batch_bytes <= self.instance_buffer.size(),
-                "instance_buffer too small"
-            );
-
-            queue.write_buffer(&self.instance_buffer, offset, bytes);
-
             out.push(StaticBatch {
                 model,
-                byte_offset: offset,
+                byte_offset: batch_start as u64 * stride,
                 instance_count: count as u32,
             });
-
-            offset += count as wgpu::BufferAddress * stride;
+            for (instances, batches) in nearby.iter_mut().zip(casters.iter_mut()) {
+                if !instances.is_empty() {
+                    batches.push(StaticBatch {
+                        model,
+                        byte_offset: scratch.len() as u64 * stride,
+                        instance_count: instances.len() as u32,
+                    });
+                    scratch.append(instances);
+                }
+            }
+        }
+        if !scratch.is_empty() {
+            queue.write_buffer(&self.instance_buffer, 0, bytemuck::cast_slice(scratch));
         }
     }
 
@@ -171,7 +186,7 @@ pub fn build(
 
     let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("static_instance_buffer"),
-        size: MAX_STATIC_INSTANCES * size_of::<InstanceUniform>() as wgpu::BufferAddress,
+        size: MAX_STATIC_INSTANCES * (1 + MAX_POINT_SHADOWS as u64) * size_of::<InstanceUniform>() as wgpu::BufferAddress,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
         mapped_at_creation: false,
     });

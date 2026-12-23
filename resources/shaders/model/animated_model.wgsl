@@ -29,6 +29,8 @@ var shadow_sampler: sampler;
 var<uniform> shadow: ShadowSampleUniform;
 @group(3) @binding(4)
 var ao_depth: texture_depth_2d;
+@group(3) @binding(5) var point_shadows: texture_depth_cube_array;
+@group(3) @binding(6) var point_comparison: sampler_comparison;
 
 struct VertexInput {
 	@location(0) position: vec3<f32>,

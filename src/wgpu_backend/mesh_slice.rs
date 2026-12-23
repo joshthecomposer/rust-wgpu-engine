@@ -29,7 +29,7 @@ pub fn halve(device: &wgpu::Device, source: &Model) -> (Model, Model, Vec3) {
     )
 }
 
-fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {
+pub(crate) fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3) {
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
     for v in vertices {

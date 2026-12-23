@@ -1,3 +1,5 @@
+@group(0) @binding(15) var point_shadows: texture_depth_cube_array;
+@group(0) @binding(16) var point_comparison: sampler_comparison;
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var shadow_depth: texture_depth_2d;
 @group(0) @binding(2) var output_volume: texture_storage_3d<rgba16float, write>;
@@ -36,13 +38,18 @@ fn point_scattering(position: vec3<f32>, mask: u32) -> vec3<f32> {
     var remaining = mask;
     var radiance = vec3<f32>(0.0);
     while remaining != 0u {
-        let light = lights.points[firstTrailingBit(remaining)];
+        let index = firstTrailingBit(remaining);
+        let light = lights.points[index];
         remaining &= remaining - 1u;
         let delta = light.position_inv_radius_sq.xyz - position;
         let dist_sq = dot(delta, delta);
         let range_sq = dist_sq * light.position_inv_radius_sq.w;
         if range_sq < 1.0 {
-            radiance += light.radiance.rgb * point_attenuation(dist_sq, range_sq);
+            var lit = 1.0;
+            if index < lights.point_count.y {
+                lit = point_visibility(index, -delta, light.position_inv_radius_sq.w);
+            }
+            radiance += light.radiance.rgb * (lit * point_attenuation(dist_sq, range_sq));
         }
     }
     // Isotropic scattering redistributes incident light over 4 pi steradians.

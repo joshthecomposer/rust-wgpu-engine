@@ -16,7 +16,9 @@ use crate::{
 
 const MAX_ANIMATED_DRAWS: u64 = 10_000;
 
+#[derive(Clone, Copy)]
 pub struct AnimatedBatch<'a> {
+    pub entity: usize,
     pub model: &'a crate::wgpu_backend::model::Model,
     pub instance_offset: wgpu::BufferAddress,
     pub bones_offset: wgpu::BufferAddress,
@@ -82,6 +84,7 @@ impl AnimatedModelResources {
             );
 
             out.push(AnimatedBatch {
+                entity: id,
                 model,
                 instance_offset: instance_byte_offset,
                 bones_offset: bones_byte_offset,

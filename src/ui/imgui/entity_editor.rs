@@ -255,6 +255,10 @@ impl EntityEditor {
                 ui.slider("Ortho Far", 0.0, 500.0, &mut lm.far);
                 ui.slider("Bounds", 0.0, 100.0, &mut lm.bounds);
 
+                ui.checkbox("Point light shadows", &mut lm.point_shadows);
+                if ui.is_item_hovered() {
+                    ui.tooltip_text("The two nearest point lights cast shadows on surfaces and in fog.");
+                }
                 if Drag::new("Bias Scalar")
                     .speed(0.0001)
                     .display_format("%.6f")

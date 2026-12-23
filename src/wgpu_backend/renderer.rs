@@ -7,10 +7,10 @@ use crate::{
     camera::{Camera, CameraUniform},
     entity_manager::EntityManager,
     enums_types::InstanceUniform,
-    lights::{DirLight, DirLightUniform, Lights},
+    lights::{DirLight, DirLightUniform, Lights, PointShadow, MAX_POINT_SHADOWS},
     particles::ParticleSystem,
     util::constants::{
-        FACES_CUBEMAP, MAX_BONES, SHADOW_HEIGHT, SHADOW_WIDTH, SKYBOX_INDICES, SKYBOX_VERTICES,
+        FACES_CUBEMAP, MAX_BONES, SKYBOX_INDICES, SKYBOX_VERTICES,
     },
     wgpu_backend::{
         bone_uniforms::BoneUniforms,
@@ -24,7 +24,7 @@ use crate::{
             hdr::{self, HdrCompositeParams, HdrResources},
             particles::{self, ParticleResources},
             ribbons::RibbonRenderer,
-            shadows::{self, ShadowResources},
+            shadows::ShadowResources,
             shared::{self, CameraBinding, DirLightBinding, SharedLayouts},
             skybox::{self, SkyboxResources},
             static_model::{self, StaticBatch, StaticModelResources},
@@ -226,7 +226,7 @@ impl Renderer {
             &queue,
             &config,
             &buffer,
-            &shadows.depth_view,
+            &shadows,
             &dir_light.buffer,
         );
         let camera = CameraBinding {
@@ -320,7 +320,7 @@ impl Renderer {
             &self.device,
             &self.config,
             &self.camera.buffer,
-            &self.shadows.depth_view,
+            &self.shadows,
             &self.dir_light.buffer,
         );
         self.camera.bind_group = shared::camera_group(
@@ -478,7 +478,15 @@ impl Renderer {
             .environment(&self.device, &self.queue, lights.is_day());
         let mut lighting = lights.dir_light_uniform;
         lighting.diffuse_sh = sky.diffuse_sh;
-        let point_count = lighting.gather_points(em, eye, alpha, lights.elapsed_seconds);
+        let mut points = [PointShadow::default(); MAX_POINT_SHADOWS];
+        let points = if lights.point_shadows {
+            &mut points[..]
+        } else {
+            &mut []
+        };
+        let point_count = lighting.gather_points(em, eye, alpha, lights.elapsed_seconds, points);
+        let points = &points[..point_count.min(points.len())];
+        self.shadows.update_points(&self.queue, points);
         self.queue
             .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
 
@@ -497,6 +505,7 @@ impl Renderer {
         let mut static_batches: Vec<StaticBatch<'_>> = Vec::new();
         let mut animated_batches: Vec<AnimatedBatch<'_>> = Vec::new();
 
+        let mut casters = Default::default();
         self.static_model.prepare(
             &self.queue,
             em,
@@ -505,6 +514,8 @@ impl Renderer {
             alpha,
             &mut self.world_draws.static_scratch,
             &mut static_batches,
+            points,
+            &mut casters,
         );
         self.animated_model.prepare(
             &self.queue,
@@ -537,12 +548,15 @@ impl Renderer {
             return;
         };
 
-        {
+        let mut draw_shadow = |view: &wgpu::TextureView,
+                               group: &wgpu::BindGroup,
+                               statics: &[StaticBatch<'_>],
+                               animated: &[AnimatedBatch<'_>]| {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadows.depth_view,
+                    view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -553,28 +567,36 @@ impl Renderer {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            shadow_pass.set_viewport(
-                0.0,
-                0.0,
-                SHADOW_WIDTH as f32,
-                SHADOW_HEIGHT as f32,
-                0.0,
-                1.0,
-            );
-            shadow_pass.set_bind_group(0, &self.shadows.light_bind_group, &[]);
+            shadow_pass.set_bind_group(0, group, &[]);
 
             self.static_model.draw_prepared(
                 &mut shadow_pass,
                 &self.shadows.static_pipeline,
-                &static_batches,
+                statics,
                 false,
             );
             self.animated_model.draw_prepared(
                 &mut shadow_pass,
                 &self.shadows.animated_pipeline,
-                &animated_batches,
+                animated,
                 false,
             );
+        };
+        draw_shadow(
+            &self.shadows.depth_view,
+            &self.shadows.light_bind_group,
+            &static_batches,
+            &animated_batches,
+        );
+        let mut animated_casters = Vec::new();
+        for (i, point) in points.iter().enumerate() {
+            animated_casters.clear();
+            animated_casters.extend(
+                animated_batches.iter().copied().filter(|b| b.entity != point.owner),
+            );
+            for face in &self.shadows.point_faces[i] {
+                draw_shadow(&face.view, &face.light_bind_group, &casters[i], &animated_casters);
+            }
         }
 
         self.volumetrics

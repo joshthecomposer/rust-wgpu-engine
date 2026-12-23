@@ -3,7 +3,7 @@ use wgpu::util::DeviceExt;
 use crate::{
     camera::Camera,
     enums_types::InstanceUniform,
-    lights::Lights,
+    lights::{Lights, PointShadow, MAX_POINT_SHADOWS},
     util::constants::{SHADOW_HEIGHT, SHADOW_WIDTH},
     wgpu_backend::{
         pipelines::{create_depth_only_pipeline, shared::SharedLayouts},
@@ -27,9 +27,18 @@ pub struct ShadowSampleUniform {
     pub _pad: [u32; 2],
 }
 
+pub struct ShadowLayer {
+    pub view: wgpu::TextureView,
+    light_buffer: wgpu::Buffer,
+    pub light_bind_group: wgpu::BindGroup,
+}
+
 pub struct ShadowResources {
     pub depth_texture: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
+    pub point_faces: [[ShadowLayer; 6]; MAX_POINT_SHADOWS],
+    pub point_view: wgpu::TextureView,
+    pub point_sampler: wgpu::Sampler,
     pub depth_sampler: wgpu::Sampler,
     pub light_buffer: wgpu::Buffer,
     pub light_bind_group: wgpu::BindGroup,
@@ -62,6 +71,65 @@ impl ShadowResources {
         });
 
         let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let point_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Point shadow cubes"),
+            size: wgpu::Extent3d {
+                width: 512,
+                height: 512,
+                depth_or_array_layers: 6 * MAX_POINT_SHADOWS as u32,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SHADOW_DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let point_view = point_texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::CubeArray),
+            ..Default::default()
+        });
+        let point_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let make_layer = |texture: &wgpu::Texture, layer: usize| {
+            let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer as u32,
+                array_layer_count: Some(1),
+                ..Default::default()
+            });
+            let light_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("light_space_buffer"),
+                contents: bytemuck::bytes_of(&LightSpaceUniform {
+                    light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+                }),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+
+            let light_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("light_space_bind_group"),
+                layout: &shared.light_space,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: light_buffer.as_entire_binding(),
+                }],
+            });
+
+            ShadowLayer {
+                view,
+                light_buffer,
+                light_bind_group,
+            }
+        };
+        let point_faces = std::array::from_fn(|i| {
+            std::array::from_fn(|face| make_layer(&point_texture, 6 * i + face))
+        });
 
         let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow_depth_sampler"),
@@ -153,12 +221,33 @@ impl ShadowResources {
         Self {
             depth_texture,
             depth_view,
+            point_faces,
+            point_view,
+            point_sampler,
             depth_sampler,
             light_buffer,
             light_bind_group,
             sample_buffer,
             static_pipeline,
             animated_pipeline,
+        }
+    }
+
+    pub fn update_points(&self, queue: &wgpu::Queue, points: &[PointShadow]) {
+        use glam::{Mat4, Vec3};
+        let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
+        let axes = [(x, -y), (-x, -y), (y, z), (-y, -z), (z, -y), (-z, -y)];
+        for (point, faces) in points.iter().zip(&self.point_faces) {
+            // Match the normalized near plane in point_visibility. Flipping Y
+            // matches cube UVs and reverses winding for the front-cull pipelines.
+            let mut projection = Mat4::perspective_rh(
+                std::f32::consts::FRAC_PI_2, 1.0, point.radius * 0.005, point.radius,
+            );
+            projection.y_axis.y *= -1.0;
+            for (face, (direction, up)) in faces.iter().zip(axes) {
+                let view = Mat4::look_to_rh(point.position, direction, up);
+                queue.write_buffer(&face.light_buffer, 0, bytemuck::bytes_of(&(projection * view)));
+            }
         }
     }
 
@@ -192,6 +281,14 @@ impl ShadowResources {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(ao_depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.point_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::Sampler(&self.point_sampler),
                 },
             ],
         })

@@ -1481,7 +1481,7 @@ impl EntityManager {
     pub fn static_batches(
         &self,
         hidden_model: Option<ModelId>,
-    ) -> HashMap<ModelId, Vec<(&Transform, &Transform)>> {
+    ) -> HashMap<ModelId, Vec<(Option<usize>, &Transform, &Transform)>> {
         let mut batches = HashMap::new();
         for entry in self.model_ids.iter() {
             if Some(*entry.value()) != hidden_model && !self.skellingtons.contains(entry.key()) {
@@ -1492,7 +1492,7 @@ impl EntityManager {
                     batches
                         .entry(*entry.value())
                         .or_insert_with(Vec::new)
-                        .push((prev, curr));
+                        .push((Some(id), prev, curr));
                 }
             }
         }
@@ -1500,7 +1500,7 @@ impl EntityManager {
             batches
                 .entry(piece.model)
                 .or_default()
-                .push((&piece.prev, &piece.curr));
+                .push((None, &piece.prev, &piece.curr));
         }
         batches
     }

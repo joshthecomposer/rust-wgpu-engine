@@ -41,7 +41,14 @@ fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<
         }
         let direction = delta * inverseSqrt(max(dist_sq, 1e-6));
         let cosine = max(dot(normal, direction), 0.0);
-        let irradiance = light.radiance.rgb * (cosine * point_attenuation(dist_sq, range_sq));
+        if cosine <= 0.0 { continue; }
+        var lit = 1.0;
+        if i < dir_light.point_count.y {
+            // Move the receiver about one texel along its normal at grazing angles.
+            let offset = normal * (0.004 * sqrt(dist_sq) * (1.0 - cosine));
+            lit = point_visibility(i, offset - delta, light.position_inv_radius_sq.w);
+        }
+        let irradiance = light.radiance.rgb * (lit * cosine * point_attenuation(dist_sq, range_sq));
         local += irradiance;
         specular += irradiance * highlight(normal, view, direction, gloss);
     }

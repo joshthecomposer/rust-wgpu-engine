@@ -60,6 +60,14 @@ impl PointLight {
 
 // Keep in sync with DirLightUniform in lights.wgsl.
 const MAX_POINT_LIGHTS: usize = 16;
+pub const MAX_POINT_SHADOWS: usize = 2;
+
+#[derive(Clone, Copy, Default)]
+pub struct PointShadow {
+    pub owner: usize,
+    pub position: Vec3,
+    pub radius: f32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -165,6 +173,7 @@ pub struct Lights {
     daylight: bool,
     alternate: AlternateLighting,
 
+    pub point_shadows: bool,
     pub near: f32,
     pub far: f32,
     pub bounds: f32,
@@ -187,6 +196,7 @@ impl Lights {
             daylight: false,
             alternate: AlternateLighting::daylight(),
 
+            point_shadows: true,
             near: 0.6,
             far: 115.756,
             bounds: 17.5,
@@ -297,6 +307,7 @@ impl DirLightUniform {
         eye: Vec3,
         alpha: f32,
         seconds: f64,
+        shadows: &mut [PointShadow],
     ) -> usize {
         // Keep the closest lights if a crowded fight exceeds the uniform budget.
         let mut distances = [f32::INFINITY; MAX_POINT_LIGHTS];
@@ -324,6 +335,14 @@ impl DirLightUniform {
             distances.copy_within(index..end, index + 1);
             self.points.copy_within(index..end, index + 1);
             distances[index] = distance;
+            if index < shadows.len() {
+                shadows.copy_within(index..shadows.len() - 1, index + 1);
+                shadows[index] = PointShadow {
+                    owner: entry.key(),
+                    position,
+                    radius: light.radius,
+                };
+            }
             self.points[index] = PointLightUniform {
                 position_inv_radius_sq: position.extend(1.0 / (light.radius * light.radius)),
                 radiance: (light.color * light.intensity_at(seconds, entry.key())).extend(0.0),
@@ -331,6 +350,7 @@ impl DirLightUniform {
             count = (count + 1).min(MAX_POINT_LIGHTS);
         }
         self.point_count[0] = count as u32;
+        self.point_count[1] = count.min(shadows.len()) as u32;
         count
     }
 }

@@ -14,8 +14,19 @@ struct DirLightUniform {
     material: vec4<f32>, // roughness, metallic, specular multipliers, sharpness
     ibl_params: vec4<f32>, // blend, intensity, padding
     diffuse_sh: array<vec4<f32>, 9>,
-    point_count: vec4<u32>,
+    point_count: vec4<u32>, // x active lights, y shadowed prefix
     points: array<PointLightUniform, 16>,
+}
+
+// Cube faces store perspective depth along their major axis. Normalize by
+// the light radius to match update_points without another uniform.
+fn point_visibility(index: u32, from_light: vec3<f32>, inv_radius_sq: f32) -> f32 {
+    let d = abs(from_light);
+    let depth = max(max(d.x, d.y), d.z) * sqrt(inv_radius_sq);
+    let near = 0.005;
+    if depth <= near { return 1.0; }
+    let reference = (1.0 - near / (depth * 0.998)) / (1.0 - near);
+    return textureSampleCompareLevel(point_shadows, point_comparison, from_light, i32(index), reference);
 }
 
 // Soften the core and fade smoothly to zero at the edge of the light.

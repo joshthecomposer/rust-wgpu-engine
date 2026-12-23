@@ -40,7 +40,7 @@ impl Volumetrics {
         queue: &wgpu::Queue,
         config: &wgpu::SurfaceConfiguration,
         camera: &wgpu::Buffer,
-        shadow: &wgpu::TextureView,
+        shadow: &super::shadows::ShadowResources,
         lights: &wgpu::Buffer,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -96,7 +96,7 @@ impl Volumetrics {
         device: &wgpu::Device,
         config: &wgpu::SurfaceConfiguration,
         camera: &wgpu::Buffer,
-        shadow: &wgpu::TextureView,
+        shadow: &super::shadows::ShadowResources,
         lights: &wgpu::Buffer,
     ) {
         *self = Self::allocate(
@@ -114,7 +114,7 @@ impl Volumetrics {
         device: &wgpu::Device,
         config: &wgpu::SurfaceConfiguration,
         camera: &wgpu::Buffer,
-        shadow: &wgpu::TextureView,
+        shadow: &super::shadows::ShadowResources,
         lights: &wgpu::Buffer,
         pipeline: wgpu::ComputePipeline,
         noise: wgpu::TextureView,
@@ -176,7 +176,7 @@ impl Volumetrics {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(shadow),
+                        resource: wgpu::BindingResource::TextureView(&shadow.depth_view),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
@@ -205,6 +205,14 @@ impl Volumetrics {
                     wgpu::BindGroupEntry {
                         binding: 8,
                         resource: lights.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 15,
+                        resource: wgpu::BindingResource::TextureView(&shadow.point_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 16,
+                        resource: wgpu::BindingResource::Sampler(&shadow.point_sampler),
                     },
                     wgpu::BindGroupEntry {
                         binding: 9,
