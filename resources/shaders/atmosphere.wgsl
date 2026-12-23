@@ -12,6 +12,10 @@ struct CameraUniform {
     ao_params: vec4<f32>, // strength, radius, bias, padding
     inv_view_proj: mat4x4<f32>,
     shafts: vec4<f32>, // directional radiance, Henyey-Greenstein anisotropy
+    fog_noise: vec4<f32>, // strength, frequency, detail, turbulence
+    fog_offsets: vec4<f32>, // large and small noise lattice offsets in XZ
+    noise_contrast: vec4<f32>, // x amplifies variations before density clamping
+    mist: vec4<f32>, // density, elevation, height, point light strength
 }
 
 struct Fog {
@@ -21,8 +25,7 @@ struct Fog {
 
 // Integrate exponential density along the ray, starting at its lower endpoint
 // for numerical stability. Nearly horizontal rays use the constant-density limit.
-fn fog_transmission(ray: vec3<f32>, span: f32) -> f32 {
-    let start = camera.eye_start.w;
+fn fog_optical_depth(ray: vec3<f32>, start: f32, span: f32) -> f32 {
     let start_y = camera.eye_start.y + ray.y * start;
     let rise = span * ray.y;
     let lower = start_y + min(rise, 0.0);
@@ -31,6 +34,6 @@ fn fog_transmission(ray: vec3<f32>, span: f32) -> f32 {
     let density = camera.fog_color_density.w * exp(clamp(exponent, -60.0, 20.0));
     let h = abs(rise) * falloff;
     let average = select((1.0 - exp(-h)) / max(h, 0.001), 1.0 - 0.5 * h, h < 0.001);
-    return exp(-density * span * average);
+    return density * span * average;
 }
 

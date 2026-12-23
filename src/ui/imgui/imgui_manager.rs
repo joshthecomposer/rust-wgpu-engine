@@ -68,6 +68,7 @@ impl ImguiManager {
             imgui,
             renderer,
             entity_editor: EntityEditor {
+                fog_before_motion: [None; 2],
                 fog_status: String::new(),
                 material_status: String::new(),
                 entity_type_index: 0,

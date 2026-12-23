@@ -116,6 +116,7 @@ pub fn build(
 ) -> StaticModelResources {
     let shader_wgsl: &str = concat!(
         include_str!("../../../resources/shaders/atmosphere.wgsl"),
+        include_str!("../../../resources/shaders/lights.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/model/lighting.wgsl"),
         include_str!("../../../resources/shaders/model/static_model.wgsl"),

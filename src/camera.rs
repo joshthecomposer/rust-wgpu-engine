@@ -4,9 +4,8 @@ use glam::{vec3, Mat4, Vec3};
 use winit::{dpi::PhysicalPosition, keyboard::KeyCode};
 
 use crate::{
-    config::game_config::FogConfig,
-    entity_manager::EntityManager, enums_types::CameraState, input::InputState,
-    physics::PhysicsState,
+    config::game_config::FogConfig, entity_manager::EntityManager, enums_types::CameraState,
+    input::InputState, physics::PhysicsState,
 };
 
 #[repr(C)]
@@ -25,6 +24,10 @@ pub struct CameraUniform {
     pub ao_params: glam::Vec4,
     pub inv_view_proj: [[f32; 4]; 4],
     pub shafts: glam::Vec4,
+    pub fog_noise: glam::Vec4,
+    pub fog_offsets: glam::Vec4,
+    pub noise_contrast: glam::Vec4,
+    pub mist: glam::Vec4,
 }
 
 impl CameraUniform {
@@ -43,10 +46,20 @@ impl CameraUniform {
             ao_params: glam::Vec4::ZERO,
             inv_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             shafts: glam::Vec4::ZERO,
+            fog_noise: glam::Vec4::ZERO,
+            fog_offsets: glam::Vec4::ZERO,
+            noise_contrast: glam::Vec4::ONE,
+            mist: glam::Vec4::ZERO,
         }
     }
 
-    pub fn set_atmosphere(&mut self, eye: Vec3, far: f32, lights: &crate::lights::Lights) {
+    pub fn set_atmosphere(
+        &mut self,
+        eye: Vec3,
+        far: f32,
+        lights: &crate::lights::Lights,
+        has_points: bool,
+    ) {
         let fog = if lights.is_day() {
             lights.day_fog
         } else {
@@ -56,8 +69,10 @@ impl CameraUniform {
         self.eye_start = eye.extend(fog.start_distance.max(0.0));
         self.fog_color_density = fog.color.extend(fog.density.max(0.0));
         self.fog_height = glam::vec4(fog.base_height, fog.height_falloff.max(0.0), far, 0.0);
-        self.light_direction_power = light.unit_direction().extend(fog.scattering_power.max(0.01));
-        // Fade halo occlusion out with the shafts so zero restores analytic fog smoothly.
+        self.light_direction_power = light
+            .unit_direction()
+            .extend(fog.scattering_power.max(0.01));
+        // Fade halo occlusion out with the shafts.
         self.scattering = (light.diffuse * fog.scattering_strength.max(0.0))
             .extend((fog.shaft_strength / FogConfig::DEFAULT_SHAFT_STRENGTH).clamp(0.0, 1.0));
         self.inv_view_proj = Mat4::from_cols_array_2d(&self.view_proj)
@@ -68,7 +83,25 @@ impl CameraUniform {
         self.fog_height.w = (end - self.eye_start.w).max(0.0);
         self.shafts = (light.diffuse * fog.shaft_strength.max(0.0))
             .extend(fog.shaft_anisotropy.clamp(0.0, 0.9));
-        if self.fog_color_density.w == 0.0 || self.shafts.truncate() == Vec3::ZERO {
+        self.fog_noise = glam::vec4(
+            fog.noise_strength.clamp(0.0, 1.0),
+            fog.noise_scale.max(0.001),
+            fog.detail_strength.clamp(0.0, 1.0),
+            fog.turbulence.clamp(0.0, 1.0),
+        );
+        self.fog_offsets = lights.fog_offsets;
+        self.noise_contrast.x = fog.noise_contrast.clamp(0.1, 6.0);
+        self.mist = glam::vec4(
+            fog.mist_density.max(0.0),
+            fog.mist_elevation,
+            fog.mist_height.max(0.01),
+            fog.point_light_strength.max(0.0),
+        );
+        let needs_volume = self.fog_color_density.w > 0.0
+            && (self.shafts.truncate() != Vec3::ZERO
+                || self.fog_noise.x > 0.0
+                || (has_points && self.mist.w > 0.0));
+        if !needs_volume && self.mist.x == 0.0 {
             self.fog_height.w = 0.0;
         }
 

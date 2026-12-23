@@ -689,7 +689,7 @@ impl Game {
             self.time.dt,
         );
         if !self.paused {
-            self.world.lights.elapsed_seconds += f64::from(self.time.dt);
+            self.world.lights.advance_time(self.time.dt);
         }
         self.world.lights.update_uniforms();
         self.world.particles.update(

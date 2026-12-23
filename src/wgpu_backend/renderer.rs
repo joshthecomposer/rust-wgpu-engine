@@ -26,9 +26,9 @@ use crate::{
             ribbons::RibbonRenderer,
             shadows::{self, ShadowResources},
             shared::{self, CameraBinding, DirLightBinding, SharedLayouts},
-            volumetrics::Volumetrics,
             skybox::{self, SkyboxResources},
             static_model::{self, StaticBatch, StaticModelResources},
+            volumetrics::Volumetrics,
         },
         texture,
         vertex::Vertex,
@@ -218,13 +218,17 @@ impl Renderer {
             DEPTH_FORMAT,
         );
 
-        let shadows = ShadowResources::build(
-            &device,
-            &shared_layouts,
-            &animated_model.bones_layout,
-        );
+        let shadows =
+            ShadowResources::build(&device, &shared_layouts, &animated_model.bones_layout);
         let buffer = shared::camera_buffer(&device, camera_uniform);
-        let volumetrics = Volumetrics::new(&device, &config, &buffer, &shadows.depth_view);
+        let volumetrics = Volumetrics::new(
+            &device,
+            &queue,
+            &config,
+            &buffer,
+            &shadows.depth_view,
+            &dir_light.buffer,
+        );
         let camera = CameraBinding {
             bind_group: shared::camera_group(
                 &device,
@@ -235,8 +239,12 @@ impl Renderer {
             buffer,
         };
         let ao_depth = texture::Texture::create_depth_texture(&device, &config, "AO depth");
-        let lighting_bind_group =
-            shadows.lighting_bind_group(&device, &shared_layouts, &dir_light.buffer, &ao_depth.view);
+        let lighting_bind_group = shadows.lighting_bind_group(
+            &device,
+            &shared_layouts,
+            &dir_light.buffer,
+            &ao_depth.view,
+        );
 
         let particles = particles::build(
             &device,
@@ -313,6 +321,7 @@ impl Renderer {
             &self.config,
             &self.camera.buffer,
             &self.shadows.depth_view,
+            &self.dir_light.buffer,
         );
         self.camera.bind_group = shared::camera_group(
             &self.device,
@@ -323,7 +332,8 @@ impl Renderer {
 
         self.depth_texture =
             texture::Texture::create_depth_texture(&self.device, &self.config, "depth_texture");
-        self.ao_depth = texture::Texture::create_depth_texture(&self.device, &self.config, "AO depth");
+        self.ao_depth =
+            texture::Texture::create_depth_texture(&self.device, &self.config, "AO depth");
         self.lighting_bind_group = self.shadows.lighting_bind_group(
             &self.device,
             &self.shared_layouts,
@@ -352,7 +362,8 @@ impl Renderer {
             self.hdr.bright_view(),
         );
 
-        self.hdr.set_bloom_view(&self.device, self.bloom.output_view());
+        self.hdr
+            .set_bloom_view(&self.device, self.bloom.output_view());
     }
 
     fn begin_frame(
@@ -462,7 +473,16 @@ impl Renderer {
         let mut camera_uniform = camera.uniform;
         camera_uniform.light_view_proj = light_space.to_cols_array_2d();
         let eye = camera.prev_pos.lerp(camera.position, alpha);
-        camera_uniform.set_atmosphere(eye, camera.z_far, lights);
+        let sky = self
+            .skybox
+            .environment(&self.device, &self.queue, lights.is_day());
+        let mut lighting = lights.dir_light_uniform;
+        lighting.diffuse_sh = sky.diffuse_sh;
+        let point_count = lighting.gather_points(em, eye, alpha, lights.elapsed_seconds);
+        self.queue
+            .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
+
+        camera_uniform.set_atmosphere(eye, camera.z_far, lights, point_count > 0);
         let ao = self.ao_config;
         let ao_active = ao.enabled && ao.strength > 0.0 && ao.radius > ao.bias.max(0.0);
         camera_uniform.ao_params = glam::vec4(
@@ -503,7 +523,8 @@ impl Renderer {
             particles,
         );
 
-        self.ribbons.prepare(&self.device, &self.queue, &particles.ribbons, alpha);
+        self.ribbons
+            .prepare(&self.device, &self.queue, &particles.ribbons, alpha);
 
         // GPU buffer uploads for gizmos must also happen before begin_render_pass.
         // The toggle is checked here so prepare work (and the per-entity instance
@@ -556,9 +577,9 @@ impl Renderer {
             );
         }
 
-        if camera_uniform.fog_height.w > 0.0 {
-            self.volumetrics.integrate(&mut encoder);
-        }
+        self.volumetrics
+            .integrate(&mut encoder, &self.queue, &camera_uniform);
+        let camera_group = &self.camera.bind_group;
 
         // Reuse the scene's textured batches and bone offsets. The main pass
         // samples this depth while writing to a separate depth attachment.
@@ -578,7 +599,7 @@ impl Renderer {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(1, &self.camera.bind_group, &[]);
+            pass.set_bind_group(1, camera_group, &[]);
             self.static_model.draw_prepared(
                 &mut pass,
                 &self.static_model.ao_depth_pipeline,
@@ -596,16 +617,9 @@ impl Renderer {
         let hdr_view = self.hdr.scene_view();
         let bright_view = self.hdr.bright_view();
 
-        let sky = self.skybox.environment(&self.device, &self.queue, lights.is_day());
-        let mut lighting = lights.dir_light_uniform;
-        lighting.diffuse_sh = sky.diffuse_sh;
-        lighting.gather_points(em, eye, alpha, lights.elapsed_seconds);
-        self.queue
-            .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
-
         self.skybox.render_pass(
             &mut encoder,
-            &self.camera.bind_group,
+            camera_group,
             sky,
             hdr_view,
             bright_view,
@@ -653,7 +667,7 @@ impl Renderer {
             });
 
             // BIND CAMERA
-            rp.set_bind_group(1, &self.camera.bind_group, &[]);
+            rp.set_bind_group(1, camera_group, &[]);
 
             // STATIC MODEL PASS
             rp.set_bind_group(2, &self.lighting_bind_group, &[]);
@@ -678,12 +692,12 @@ impl Renderer {
             self.particles
                 .draw_all(&mut rp, &self.queue, particles, camera);
 
-            self.ribbons.draw(&mut rp, &self.camera.bind_group);
+            self.ribbons.draw(&mut rp, camera_group);
 
             // GIZMO PASS
             // LineList wireframes for colliders.
             if self.render_gizmos {
-                self.gizmo.render(&mut rp, &self.camera.bind_group);
+                self.gizmo.render(&mut rp, camera_group);
             }
         }
 

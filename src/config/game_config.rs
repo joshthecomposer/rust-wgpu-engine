@@ -98,8 +98,20 @@ pub struct FogConfig {
     pub start_distance: f32,
     pub scattering_strength: f32,
     pub scattering_power: f32,
+    pub point_light_strength: f32,
     pub shaft_strength: f32,
     pub shaft_anisotropy: f32,
+    pub noise_strength: f32,
+    pub noise_contrast: f32,
+    pub noise_scale: f32,
+    pub detail_strength: f32,
+    pub wind_direction: glam::Vec2,
+    pub wind_speed: f32,
+    pub wind_enabled: bool,
+    pub turbulence: f32,
+    pub mist_density: f32,
+    pub mist_elevation: f32,
+    pub mist_height: f32,
 }
 
 impl Default for FogConfig {
@@ -112,13 +124,26 @@ impl Default for FogConfig {
             start_distance: 5.0,
             scattering_strength: 0.48,
             scattering_power: 10.0,
+            point_light_strength: 1.0,
             shaft_strength: Self::DEFAULT_SHAFT_STRENGTH,
             shaft_anisotropy: 0.55,
+            noise_strength: 0.85,
+            noise_contrast: 1.5,
+            noise_scale: 0.12,
+            detail_strength: 0.35,
+            wind_direction: glam::vec2(1.0, 0.35),
+            wind_speed: 1.5,
+            wind_enabled: true,
+            turbulence: 0.3,
+            mist_density: 0.04,
+            mist_elevation: 0.0,
+            mist_height: 1.5,
         }
     }
 }
 
 impl FogConfig {
+    pub const NOISE_SIZE: u32 = 32;
     pub const DEFAULT_SHAFT_STRENGTH: f32 = 0.35;
 
     pub fn daylight() -> Self {
@@ -127,6 +152,7 @@ impl FogConfig {
             density: 0.018,
             scattering_strength: 0.65,
             scattering_power: 18.0,
+            mist_density: 0.012,
             ..Self::default()
         }
     }

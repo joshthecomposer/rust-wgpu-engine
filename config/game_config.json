@@ -38,10 +38,27 @@
       0.8199999928474426
     ],
     "density": 0.007300000172108412,
+    "detail_strength": 0.3499999940395355,
     "height_falloff": 0.19499999284744263,
+    "mist_density": 0.012000000104308128,
+    "mist_elevation": 0.0,
+    "mist_height": 1.5,
+    "noise_contrast": 1.5,
+    "noise_scale": 0.11999999731779099,
+    "noise_strength": 0.8500000238418579,
+    "point_light_strength": 1.0,
     "scattering_power": 18.0,
     "scattering_strength": 0.6499999761581421,
-    "start_distance": 5.0
+    "shaft_anisotropy": 0.550000011920929,
+    "shaft_strength": 0.3499999940395355,
+    "start_distance": 5.0,
+    "turbulence": 0.30000001192092896,
+    "wind_direction": [
+      1.0,
+      0.3499999940395355
+    ],
+    "wind_enabled": true,
+    "wind_speed": 1.5
   },
   "debug_mode": true,
   "directional_light": {
@@ -58,17 +75,34 @@
     "intensity": 1.25
   },
   "fog": {
-    "base_height": 0.0,
+    "base_height": -6.796000003814697,
     "color": [
       0.0430000014603138,
       0.057999998331069946,
       0.10499999672174454
     ],
-    "density": 0.03500000014901161,
+    "density": 0.01119999960064888,
+    "detail_strength": 0.49900001287460327,
     "height_falloff": 0.12999999523162842,
+    "mist_density": 0.014000000432133675,
+    "mist_elevation": -0.48500001430511475,
+    "mist_height": 2.0450000762939453,
+    "noise_contrast": 2.3399999141693115,
+    "noise_scale": 0.1599999964237213,
+    "noise_strength": 0.550000011920929,
+    "point_light_strength": 1.0,
     "scattering_power": 10.0,
     "scattering_strength": 0.47999998927116394,
-    "start_distance": 5.0
+    "shaft_anisotropy": 0.550000011920929,
+    "shaft_strength": 0.3499999940395355,
+    "start_distance": 5.0,
+    "turbulence": 0.3100000023841858,
+    "wind_direction": [
+      1.0,
+      0.20800000429153442
+    ],
+    "wind_enabled": true,
+    "wind_speed": 2.131999969482422
   },
   "font_family": "Weiholmir",
   "fps_counter": true,

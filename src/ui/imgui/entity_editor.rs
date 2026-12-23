@@ -14,6 +14,7 @@ use crate::{
 };
 
 pub struct EntityEditor {
+    pub fog_before_motion: [Option<crate::config::game_config::FogConfig>; 2],
     pub fog_status: String,
     pub material_status: String,
     pub entity_type_index: usize,
@@ -67,16 +68,62 @@ impl EntityEditor {
         if !ui.collapsing_header("Fog", imgui::TreeNodeFlags::DEFAULT_OPEN) {
             return;
         }
+        let backup = &mut self.fog_before_motion[usize::from(lights.is_day())];
         let (name, fog) = if lights.is_day() {
             ("Day", &mut lights.day_fog)
         } else {
             ("Night", &mut lights.night_fog)
         };
         ui.text(format!("Editing {name} fog"));
+        let mut changed = false;
+        if ui.button("Strong motion") {
+            backup.get_or_insert(*fog);
+            fog.wind_enabled = true;
+            fog.wind_direction = glam::vec2(1.0, 0.5);
+            fog.wind_speed = 4.0;
+            fog.noise_scale = 0.18;
+            fog.noise_strength = 1.0;
+            fog.noise_contrast = 3.0;
+            fog.detail_strength = 0.45;
+            fog.turbulence = 0.7;
+            fog.start_distance = 1.0;
+            fog.mist_density = 0.08;
+            fog.mist_height = 4.0;
+            changed = true;
+        }
+        if let Some(original) = *backup {
+            ui.same_line();
+            if ui.button("Restore previous fog") {
+                *fog = original;
+                *backup = None;
+                changed = true;
+            }
+        }
+        changed |= ui.checkbox("Animate fog", &mut fog.wind_enabled);
+        changed |= ui.slider("Wind speed", 0.0, 15.0, &mut fog.wind_speed);
+        changed |= ui.slider("Wind X", -1.0, 1.0, &mut fog.wind_direction.x);
+        changed |= ui.slider("Wind Z", -1.0, 1.0, &mut fog.wind_direction.y);
+        changed |= ui.slider("Noise strength", 0.0, 1.0, &mut fog.noise_strength);
+        changed |= ui.slider("Noise contrast", 0.1, 6.0, &mut fog.noise_contrast);
+        changed |= ui.slider("Noise scale", 0.01, 0.5, &mut fog.noise_scale);
+        changed |= ui.slider("Detail strength", 0.0, 1.0, &mut fog.detail_strength);
+        changed |= ui.slider("Turbulence", 0.0, 1.0, &mut fog.turbulence);
+        if !fog.wind_enabled || fog.wind_speed <= 0.0 || fog.wind_direction == glam::Vec2::ZERO {
+            ui.text("Wind stopped");
+        } else if fog.noise_strength <= 0.0 || (fog.density <= 0.0 && fog.mist_density <= 0.0) {
+            ui.text_wrapped("Motion needs noise strength and either fog or mist density.");
+        } else {
+            ui.text(format!(
+                "Drift X {:.2}  Z {:.2}  |  {:.2} s per noise cell",
+                lights.fog_offsets.x, lights.fog_offsets.y,
+                1.0 / (fog.wind_speed * fog.noise_scale.max(0.001))
+            ));
+        }
+        ui.separator();
         let mut color = fog.color.to_array();
-        let mut changed = ui.color_edit3("Fog color", &mut color);
-        if changed {
+        if ui.color_edit3("Fog color", &mut color) {
             fog.color = Vec3::from_array(color);
+            changed = true;
         }
         changed |= ui.slider_config("Density", 0.0, 0.15)
             .display_format("%.4f")
@@ -86,8 +133,14 @@ impl EntityEditor {
         changed |= ui.slider("Start distance", 0.0, 100.0, &mut fog.start_distance);
         changed |= ui.slider("Scattering strength", 0.0, 3.0, &mut fog.scattering_strength);
         changed |= ui.slider("Scattering power", 0.1, 100.0, &mut fog.scattering_power);
+        changed |= ui.slider("Point light scattering", 0.0, 5.0, &mut fog.point_light_strength);
         changed |= ui.slider("Light shaft strength", 0.0, 3.0, &mut fog.shaft_strength);
         changed |= ui.slider("Light shaft anisotropy", 0.0, 0.9, &mut fog.shaft_anisotropy);
+        ui.separator();
+        ui.text("Ground mist");
+        changed |= ui.slider("Mist density", 0.0, 0.2, &mut fog.mist_density);
+        changed |= ui.slider("Mist elevation", -20.0, 30.0, &mut fog.mist_elevation);
+        changed |= ui.slider("Mist height", 0.1, 10.0, &mut fog.mist_height);
         if changed {
             self.fog_status = "Unsaved fog changes".into();
         }

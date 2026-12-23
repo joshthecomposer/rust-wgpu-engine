@@ -58,7 +58,7 @@ impl PointLight {
     }
 }
 
-// Keep in sync with DirLightUniform in model/lighting.wgsl.
+// Keep in sync with DirLightUniform in lights.wgsl.
 const MAX_POINT_LIGHTS: usize = 16;
 
 #[repr(C)]
@@ -156,6 +156,7 @@ impl AlternateLighting {
 
 pub struct Lights {
     pub elapsed_seconds: f64,
+    pub fog_offsets: glam::Vec4,
     pub dir_light: DirLight,
     pub material: MaterialLighting,
     pub night_fog: FogConfig,
@@ -177,6 +178,7 @@ impl Lights {
     pub fn new() -> Self {
         Self {
             elapsed_seconds: 0.0,
+            fog_offsets: glam::Vec4::ZERO,
             dir_light: DirLight::default_white(),
             material: MaterialLighting::default(),
             night_fog: FogConfig::default(),
@@ -196,6 +198,21 @@ impl Lights {
 
     pub fn is_day(&self) -> bool {
         self.daylight
+    }
+
+    pub fn advance_time(&mut self, dt: f32) {
+        self.elapsed_seconds += f64::from(dt);
+        let fog = if self.daylight { self.day_fog } else { self.night_fog };
+        if !fog.wind_enabled {
+            return;
+        }
+        // Accumulate travel so changing wind speed or direction doesn't teleport the mist.
+        let travel = fog.wind_direction.normalize_or_zero() * fog.wind_speed.max(0.0)
+            * dt * fog.noise_scale.max(0.001);
+        let detail = (travel + travel.perp() * fog.turbulence.clamp(0.0, 1.0)) * 3.0;
+        let step = glam::vec4(travel.x, travel.y, detail.x, detail.y);
+        self.fog_offsets = (self.fog_offsets + step)
+            .rem_euclid(glam::Vec4::splat(FogConfig::NOISE_SIZE as f32));
     }
 
     pub fn set_daylight(&mut self, daylight: bool) {
@@ -280,7 +297,7 @@ impl DirLightUniform {
         eye: Vec3,
         alpha: f32,
         seconds: f64,
-    ) {
+    ) -> usize {
         // Keep the closest lights if a crowded fight exceeds the uniform budget.
         let mut distances = [f32::INFINITY; MAX_POINT_LIGHTS];
         let mut count = 0;
@@ -314,5 +331,6 @@ impl DirLightUniform {
             count = (count + 1).min(MAX_POINT_LIGHTS);
         }
         self.point_count[0] = count as u32;
+        count
     }
 }

@@ -1,23 +1,3 @@
-struct PointLightUniform {
-    position_inv_radius_sq: vec4<f32>,
-    radiance: vec4<f32>,
-}
-
-struct DirLightUniform {
-    direction: vec4<f32>,
-    view_pos: vec4<f32>,
-    ambient_sky: vec4<f32>,
-    ambient_horizon: vec4<f32>,
-    ambient_ground: vec4<f32>,
-    diffuse: vec4<f32>,
-    specular: vec4<f32>,
-    material: vec4<f32>, // roughness, metallic, specular multipliers, sharpness
-    ibl_params: vec4<f32>, // blend, intensity, padding
-    diffuse_sh: array<vec4<f32>, 9>,
-    point_count: vec4<u32>,
-    points: array<PointLightUniform, 16>,
-}
-
 @group(0) @binding(2)
 var t_surface: texture_2d<f32>;
 @group(0) @binding(3)
@@ -61,9 +41,7 @@ fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<
         }
         let direction = delta * inverseSqrt(max(dist_sq, 1e-6));
         let cosine = max(dot(normal, direction), 0.0);
-        // Soften the core and fade smoothly to zero at the edge of the light.
-        let fade = 1.0 - range_sq * range_sq;
-        let irradiance = light.radiance.rgb * (cosine * fade * fade / (1.0 + dist_sq));
+        let irradiance = light.radiance.rgb * (cosine * point_attenuation(dist_sq, range_sq));
         local += irradiance;
         specular += irradiance * highlight(normal, view, direction, gloss);
     }
