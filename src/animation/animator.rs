@@ -224,7 +224,9 @@ impl RootMotionState {
             // sampled position remains continuous across that wrap.
             let unwrapped_root_pos = authored_root_pos + loop_displacement * loops_crossed as f32;
             let mut delta = unwrapped_root_pos - last;
-            delta.y = 0.0;
+            if self.active_source != Some(AnimationType::Lunge) {
+                delta.y = 0.0;
+            }
             self.frame_root_delta += delta;
         }
 

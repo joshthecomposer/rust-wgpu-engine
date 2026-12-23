@@ -42,6 +42,12 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
         }
 
         let weap_id = em.active_items.get(eid).and_then(|w| w.right_hand);
+        if ctrl.crawler.as_ref().is_some_and(|state| state.busy()) {
+            if anim_name == AnimationType::Bite && anim.current_segment.get() < 20 {
+                face_player(&em.transforms, cmds, eid, player_id);
+            }
+            continue;
+        }
         let mut desired_action = ctrl.desired_action;
         if ctrl.breakout_ready() {
             ctrl.reaction = Default::default();
@@ -90,14 +96,29 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
         };
 
         match next_action {
-            Some(action @ (ActionKind::Observe | ActionKind::DodgeRecovery)) => {
+            Some(action @ (ActionKind::Bite | ActionKind::Lunge)) => {
+                let Some(state) = ctrl.crawler.as_mut() else {
+                    continue;
+                };
+                cmds.set_linvel(eid, ImpulseKind::Locomotion, glam::Vec3::ZERO);
+                let attack = if action == ActionKind::Lunge {
+                    AnimationType::Lunge
+                } else {
+                    AnimationType::Bite
+                };
+                state.start();
+                ctrl.current_action = action;
+                face_player(&em.transforms, cmds, eid, player_id);
+                cmds.next_anim(eid, attack, None);
+            }
+            Some(action @ (ActionKind::Idle | ActionKind::Observe | ActionKind::DodgeRecovery)) => {
                 cmds.next_anim(eid, AnimationType::Idle, weap_id);
                 ctrl.current_action = action;
                 // Turning during the outgoing roll would redirect its root motion.
                 if animator.current_animation == AnimationType::Roll {
                     continue;
                 }
-                // Stop the approach while still turning to track the player.
+                // Stop the approach without overriding knockback or root motion.
                 cmds.loco.push(LocoCmd {
                     target: eid,
                     intent: LocoIntent { x: 0.0, z: 0.0 },
@@ -105,11 +126,9 @@ pub fn update(em: &mut EntityManager, cmds: &mut CommandBuffer, _dt: f32) {
                     allow_rot: false,
                     space: LocoSpace::World,
                 });
-                face_player(&em.transforms, cmds, eid, player_id);
-            }
-            Some(ActionKind::Idle) => {
-                cmds.next_anim(eid, AnimationType::Idle, weap_id);
-                ctrl.current_action = ActionKind::Idle;
+                if action != ActionKind::Idle {
+                    face_player(&em.transforms, cmds, eid, player_id);
+                }
             }
             Some(ActionKind::ChasePlayer) => {
                 if anim.can_interrupt() {

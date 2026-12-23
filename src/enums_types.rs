@@ -263,6 +263,7 @@ pub struct StaggerState {
 
 #[derive(Debug)]
 pub struct EnemyController {
+    pub crawler: Option<crate::state_machines::enemy::crawler::State>,
     pub severed_head_velocity: Option<Vec3>,
     pub stagger: StaggerConfig,
     pub reaction: StaggerState,
@@ -291,6 +292,7 @@ impl Default for EnemyController {
     fn default() -> Self {
         Self {
             severed_head_velocity: None,
+            crawler: None,
             stagger: StaggerConfig::default(),
             reaction: StaggerState::default(),
             desired_action: None,
@@ -303,6 +305,8 @@ impl Default for EnemyController {
 
 #[derive(Clone, Debug, PartialEq, Hash, Eq, Deserialize, Serialize, Copy)]
 pub enum AnimationType {
+    Bite,
+    Lunge,
     Run,
     Idle,
     Death,
@@ -330,6 +334,8 @@ impl Display for AnimationType {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             AnimationType::Run => write!(f, "Run"),
+            AnimationType::Bite => write!(f, "Bite"),
+            AnimationType::Lunge => write!(f, "Lunge"),
             AnimationType::Idle => write!(f, "Idle"),
             AnimationType::Death => write!(f, "Death"),
             AnimationType::Dance => write!(f, "Dance"),
@@ -358,6 +364,8 @@ impl AnimationType {
     pub fn from_str(input: &str) -> Option<Self> {
         match input {
             "Run" => Some(AnimationType::Run),
+            "Bite" => Some(AnimationType::Bite),
+            "Lunge" => Some(AnimationType::Lunge),
             "Idle" => Some(AnimationType::Idle),
             "Death" => Some(AnimationType::Death),
             "Dance" => Some(AnimationType::Dance),

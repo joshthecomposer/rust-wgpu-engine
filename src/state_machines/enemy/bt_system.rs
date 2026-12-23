@@ -1,10 +1,28 @@
 use crate::{
     entity_manager::EntityManager,
     enums_types::{AnimationType, LifeState},
-    state_machines::enemy::enemy_behavior_tree::BtContext,
+    state_machines::enemy::{
+        enemy_behavior_tree::{ActionKind, BtContext},
+        EnemyAiMode,
+    },
 };
 
 pub fn update(em: &mut EntityManager, dt: f32) {
+    if em.enemy_ai_mode != EnemyAiMode::Full {
+        let action = if em.enemy_ai_mode == EnemyAiMode::ChaseOnly && em.get_player_id().is_some() {
+            ActionKind::ChasePlayer
+        } else {
+            ActionKind::Idle
+        };
+        for entry in em.enemy_controllers.iter_mut() {
+            let ctrl = entry.value_mut();
+            // Stagger breakouts can trigger attacks or dodges independently of the tree.
+            ctrl.reaction = Default::default();
+            ctrl.desired_action = Some(action);
+        }
+        return;
+    }
+
     let player = em.get_player_id().and_then(|id| {
         let animator = em.animators.get(id)?;
         let clip = animator.get_next_animation()?;
@@ -33,6 +51,8 @@ pub fn update(em: &mut EntityManager, dt: f32) {
         }
 
         let mut ctx = BtContext {
+            can_lunge: ctrl.crawler.as_ref().is_some_and(|c| c.cooldown <= 0.0)
+                && em.grounded_states.get(id).is_some_and(|g| g.is_grounded),
             dt,
             // Some finishers allow transitions before their last damage frame.
             action_locked: animator

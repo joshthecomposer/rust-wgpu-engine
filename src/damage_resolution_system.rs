@@ -406,7 +406,7 @@ fn payload_for_source_animation(
         .unwrap_or_else(|| basic_payload(fallback_damage))
 }
 
-fn basic_payload(damage: f32) -> DamagePayload {
+pub(crate) fn basic_payload(damage: f32) -> DamagePayload {
     DamagePayload {
         damage,
         status_effects: vec![],
@@ -414,7 +414,7 @@ fn basic_payload(damage: f32) -> DamagePayload {
     }
 }
 
-fn apply_damage_payload(
+pub(crate) fn apply_damage_payload(
     em: &mut EntityManager,
     cmds: &mut CommandBuffer,
     source: DamageSource,

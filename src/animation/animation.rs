@@ -145,6 +145,10 @@ impl Animation {
                 local_position.x = 0.0;
                 local_position.z = 0.0;
             }
+            // Both impulse and root-driven lunges move the collider itself.
+            if clip.key == AnimationType::Lunge {
+                local_position = Vec3::ZERO;
+            }
         }
 
         let local_transform =
@@ -199,6 +203,10 @@ impl Animation {
         let final_scale = scale1.lerp(scale2, weight);
 
         if skeleton.name == root_motion_state.root_bone {
+            // The collider carries the jump height, including during blend-out.
+            if clip.key == AnimationType::Lunge || next_clip.key == AnimationType::Lunge {
+                final_pos.y = 0.0;
+            }
             let source = if mask.is_none() && other_animation.do_root_motion {
                 Some(next_clip.key)
             } else if self.do_root_motion && next_clip.key != AnimationType::Stagger {

@@ -228,7 +228,12 @@ pub fn update(
 
         let local_delta = animator.root_motion_state.frame_root_delta;
 
-        if animator.root_motion_state.active_source.is_some() {
+        // Crawler lunges consume all three axes and relinquish control on impact.
+        if animator
+            .root_motion_state
+            .active_source
+            .is_some_and(|a| a != AnimationType::Lunge)
+        {
             let trans = em.transforms.get_mut(id).unwrap();
             let world_delta = trans.rotation * (trans.scale * local_delta);
 

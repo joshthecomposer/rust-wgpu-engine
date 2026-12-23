@@ -88,8 +88,11 @@ impl WorldAssets {
                 let hand = ty.item_bones.as_ref().map(|bones| bones.rh.as_str());
                 let (skeleton, mut animator, library, rh) =
                     data_loader::import_bone_data(path, false, hand);
-                let ragdoll =
-                    crate::ragdoll::Definition::build(&skeleton, ty.scale_correction, &library.rig);
+                let ragdoll = if name == "BloodsacCrawler" {
+                    crate::ragdoll::Definition::crawler(&skeleton, ty.scale_correction)
+                } else {
+                    crate::ragdoll::Definition::build(&skeleton, ty.scale_correction, &library.rig)
+                };
                 if let Some(root) = &ty.root_bone {
                     animator.root_motion_state.root_bone = root.clone();
                 }

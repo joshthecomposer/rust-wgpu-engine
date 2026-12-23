@@ -1,5 +1,21 @@
 {
   "entity_types": {
+    "BloodsacCrawler": {
+      "rot_correction": [0.0, 0.0, 0.0, 1.0],
+      "rigid_body_type": null,
+      "scale_correction": [1.0, 1.0, 1.0],
+      "mesh_path": "resources/models/animated/BloodsacCrawler/mesh.txt",
+      "bone_path": "resources/models/animated/BloodsacCrawler/mesh.txt",
+      "animation_properties": [
+        { "name": "Idle", "one_shots": {}, "reset_on_change": false },
+        { "name": "Run", "one_shots": {}, "reset_on_change": false },
+        { "name": "Bite", "one_shots": {}, "hurtbox_activation": [[34, 43]] },
+        { "name": "Lunge", "one_shots": {}, "do_root_motion": false }
+      ],
+      "hitbox": { "shape": "Pill", "r": 0.4, "h": 0.85 },
+      "total_mass": 25.0,
+      "root_bone": "Root"
+    },
     "Obelisk": {
       "rot_correction": [0.0, 0.0, 0.0, 1.0],
       "rigid_body_type": "Fixed",
@@ -935,6 +951,65 @@
       },
       "total_mass": null,
       "root_bone": null
+    },
+    "PlagueDoctor": {
+      "stagger": {
+        "max_consecutive_staggers": 2,
+        "reset_time": 2.5,
+        "breakout_hyper_armor_duration": 1.0,
+        "dodge_chance": 0.85
+      },
+      "rot_correction": [0.0, 0.0, 0.0, 1.0],
+      "rigid_body_type": null,
+      "scale_correction": [1.0, 1.0, 1.0],
+      "mesh_path": "resources/models/animated/PlagueDoctor/mesh.txt",
+      "bone_path": "resources/models/animated/PlagueDoctor/mesh.txt",
+      "animation_properties": [
+        { "name": "Idle", "one_shots": {}, "reset_on_change": false },
+        { "name": "Run", "one_shots": { "Footstep": [5, 10] }, "reset_on_change": false },
+        {
+          "name": "Basic1",
+          "one_shots": {},
+          "hurtbox_activation": [[12, 15]],
+          "interrupt_frame": 18,
+          "do_root_motion": true,
+          "projectile_frame": 15
+        },
+        {
+          "name": "Basic2",
+          "one_shots": {},
+          "hyper_armor": [[10, 15]],
+          "hurtbox_activation": [[11, 15]],
+          "interrupt_frame": 18,
+          "do_root_motion": true,
+          "projectile_frame": 15
+        },
+        {
+          "name": "Basic3",
+          "one_shots": {},
+          "hyper_armor": [[10, 22]],
+          "hurtbox_activation": [[17, 20]],
+          "interrupt_frame": 38,
+          "do_root_motion": true,
+          "projectile_frame": 20
+        },
+        { "name": "Block", "one_shots": {}, "hold_frame": 5, "interrupt_frame": 10 },
+        { "name": "Freefall", "one_shots": {} },
+        { "name": "Jump", "one_shots": {} },
+        {
+          "name": "Roll",
+          "one_shots": {},
+          "hyper_armor": [[0, 29]],
+          "interrupt_frame": 20,
+          "do_root_motion": true
+        },
+        { "name": "Stagger", "one_shots": {}, "interrupt_frame": 20 }
+      ],
+      "item_bones": { "rh": "RH_WeapAnchor", "lh": "" },
+      "aggro_range": 10.0,
+      "hitbox": { "shape": "Pill", "r": 0.25, "h": 1.8 },
+      "total_mass": 60.0,
+      "root_bone": "Hips"
     },
     "Peasant1": {
       "player_reaction": {

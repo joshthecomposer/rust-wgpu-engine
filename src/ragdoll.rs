@@ -41,6 +41,15 @@ struct JointProfile {
 }
 
 impl JointProfile {
+    fn joint(self) -> SphericalJoint {
+        let mut joint = SphericalJointBuilder::new().build();
+        for (i, axis) in AXES.into_iter().enumerate() {
+            joint.set_limits(axis, [self.min[i], self.max[i]]);
+            joint.set_motor_max_force(axis, self.torque);
+        }
+        joint
+    }
+
     fn for_bone(role: Role, side: f32) -> Self {
         // Each row is [minimum, relaxed, maximum] in degrees. The humanoid
         // bind pose faces +Z with arms extended along +/-X.
@@ -104,8 +113,8 @@ struct JointDrive {
 
 // Rapier measures each spherical limit as twice the arcsine of the
 // corresponding component of the shortest relative quaternion.
-fn angles(parent: &RigidBody, child: &RigidBody) -> Vec3 {
-    let q = parent.rotation().inverse() * child.rotation();
+fn angles(frame: &Rotation<f32>, child: &RigidBody) -> Vec3 {
+    let q = frame.inverse() * child.rotation();
     let v = q.coords;
     let sign = if v.w < 0. { -1. } else { 1. };
     Vec3::new(v.x, v.y, v.z).map(|x| 2. * (sign * x).clamp(-1., 1.).asin())
@@ -116,17 +125,17 @@ pub fn apply_joint_resistance(em: &EntityManager, ps: &mut PhysicsState) {
         let active = entry.value();
         // Attacks can start beyond the normal limits. Ease those stops in
         // instead of letting the solver snap the body on its first step.
-        let grace = (1. - active.age / 0.45).max(0.).powi(2);
+        let settle = if active.is_corpse() { 0.45 } else { 0.18 };
+        let grace = (1. - active.age / settle).max(0.).powi(2);
         for drive in &active.drives {
             let Some(joint) = ps.impulse_joint_set.get_mut(drive.handle, false) else {
                 continue;
             };
             let a = &ps.rigid_body_set[joint.body1];
             let b = &ps.rigid_body_set[joint.body2];
-            let angle = angles(a, b);
-            let speed = a
-                .rotation()
-                .inverse_transform_vector(&(b.angvel() - a.angvel()));
+            let frame = a.rotation() * joint.data.local_frame1.rotation;
+            let angle = angles(&frame, b);
+            let speed = frame.inverse_transform_vector(&(b.angvel() - a.angvel()));
             let p = drive.profile;
             for (i, axis) in AXES.into_iter().enumerate() {
                 let lo = p.min[i];
@@ -171,6 +180,74 @@ impl Definition {
             self.parts[parent].bone as i32,
             |id| self.owners.get(id as usize) == Some(&head),
         )
+    }
+
+    pub fn crawler(root: &Bone, scale: Vec3) -> Self {
+        // The body and mouth travel with the shell. Each leg has three
+        // articulated segments and an end bone carried by the last segment.
+        let mut def = Self::default();
+        def.parts.push(Part {
+            bone: root.id,
+            shape: SharedShape::capsule([0., 0.37, -0.28].into(), [0., 0.37, 0.28].into(), 0.29),
+            mass: 15.0,
+            parent: None,
+        });
+        def.owners.resize(root.id + 1, 0);
+        for child in &root.children {
+            def.crawler_segment(child, scale, 0, Quat::IDENTITY);
+        }
+        def
+    }
+
+    fn crawler_segment(&mut self, bone: &Bone, scale: Vec3, parent: usize, parent_rest: Quat) {
+        self.owners.resize(self.owners.len().max(bone.id + 1), 0);
+        self.owners[bone.id] = parent;
+        let Some(tip) = bone.children.first() else {
+            return;
+        };
+        let origin = bone.offset.inverse().w_axis.truncate();
+        let end = (tip.offset.inverse().w_axis.truncate() - origin) * scale;
+        // Sweep the hips toward the center, wrap the knees around the
+        // shell and draw the tips underneath instead of bracing on them.
+        let side = origin.x.signum();
+        let front = origin.z.signum();
+        let (direction, stiffness, torque) = match bone.name.split('.').next().unwrap() {
+            "LegFront_1" => (Vec3::new(0.04 * side, 0.12, -0.20), 680., 54.),
+            "LegBack_1" => (Vec3::new(0.04 * side, 0.11, 0.11), 680., 54.),
+            "LegFront_2" => (Vec3::new(0.07 * side, 0.21, 0.31), 520., 36.),
+            "LegBack_2" => (Vec3::new(0.05 * side, 0.11, -0.16), 520., 36.),
+            "LegFront_3" | "LegBack_3" => (Vec3::new(-0.8 * side, -1.35, -front), 760., 27.),
+            _ => return,
+        };
+        // Rapier drives each joint relative to its already curled parent.
+        let bend = Quat::from_rotation_arc(
+            end.normalize(),
+            parent_rest.inverse() * direction.normalize(),
+        );
+        // Make the folded rotation neutral so even a deep bend has a small,
+        // symmetric range of motion in the joint's own axes.
+        let slack = Vec3::splat(4_f32.to_radians());
+        let profile = JointProfile {
+            min: -slack,
+            rest: Vec3::ZERO,
+            max: slack,
+            stiffness,
+            torque,
+        };
+        let mut joint = profile.joint();
+        joint.set_local_frame1(Isometry::from_parts(
+            Translation::identity(),
+            glam_to_nalgebra_quat(bend),
+        ));
+        let index = self.parts.len();
+        self.owners[bone.id] = index;
+        self.parts.push(Part {
+            bone: bone.id,
+            shape: SharedShape::capsule((end * 0.15).into(), (end * 0.85).into(), 0.045),
+            mass: 0.8,
+            parent: Some((parent, profile, joint)),
+        });
+        self.crawler_segment(tip, scale, index, parent_rest * bend);
     }
 
     pub fn build(root: &Bone, scale: Vec3, rig: &HumanoidRig) -> Self {
@@ -221,12 +298,7 @@ impl Definition {
             };
             let parent = parent.map(|p| {
                 let profile = JointProfile::for_bone(role, origin.x.signum());
-                let mut joint = SphericalJointBuilder::new().build();
-                for (i, axis) in AXES.into_iter().enumerate() {
-                    joint.set_limits(axis, [profile.min[i], profile.max[i]]);
-                    joint.set_motor_max_force(axis, profile.torque);
-                }
-                (p, profile, joint)
+                (p, profile, profile.joint())
             });
             self.parts.push(Part {
                 bone: bone.id,
@@ -261,7 +333,8 @@ impl Definition {
 pub struct Active {
     pub head_detached: bool,
     age: f32,
-    lifetime: f32,
+    // A live tumble borrows the character capsule as body zero.
+    corpse_lifetime: Option<f32>,
     bodies: Vec<RigidBodyHandle>,
     drives: Vec<JointDrive>,
     bindings: Vec<(usize, Mat4)>,
@@ -278,8 +351,13 @@ fn matrix(body: &RigidBody) -> Mat4 {
 }
 
 impl Active {
+    pub fn is_corpse(&self) -> bool {
+        self.corpse_lifetime.is_some()
+    }
+
     pub fn remove(self, ps: &mut PhysicsState) {
-        for body in self.bodies {
+        let first_owned = usize::from(!self.is_corpse());
+        for body in self.bodies.into_iter().skip(first_owned) {
             ps.rigid_body_set.remove(
                 body,
                 &mut ps.island_manager,
@@ -321,6 +399,10 @@ pub fn activate(
     lifetime: f32,
 ) {
     while let Some(id) = em.pending_deaths.pop() {
+        // A lethal hit during recovery replaces the temporary joints.
+        if let Some(active) = em.ragdolls.remove(id) {
+            active.remove(ps);
+        }
         // Release both hands before the item system enables dropped-item physics.
         em.drop_active_items(id);
         let Some(template) = em
@@ -345,93 +427,141 @@ pub fn activate(
             em.entity_trashcan.push(id);
             continue;
         }
-        let def = &template.ragdoll;
-        let head_velocity = em
-            .enemy_controllers
-            .get(id)
-            .and_then(|enemy| enemy.severed_head_velocity)
-            .filter(|_| template.severed_model.is_some());
-        let mut active = Active {
-            head_detached: head_velocity.is_some(),
-            age: 0.0,
-            lifetime,
-            drives: Vec::with_capacity(def.parts.len()),
-            bodies: Vec::with_capacity(def.parts.len()),
-            bindings: vec![(0, Mat4::IDENTITY); def.owners.len()],
-            world,
-            inverse: world.inverse(),
-        };
-        let mut velocity = Vector::zeros();
-        if let Some(handle) = em.physics_handles.get(id) {
-            let body = &mut ps.rigid_body_set[handle.rigid_body];
-            velocity = *body.linvel();
+        start(em, ps, id, template, Some(lifetime));
+    }
+}
+
+pub fn start_tumble(
+    em: &mut EntityManager,
+    ps: &mut PhysicsState,
+    id: usize,
+    assets: &crate::world::WorldAssets,
+) {
+    let template = assets.animation(*em.model_ids.get(id).unwrap());
+    start(em, ps, id, template, None);
+}
+
+fn start(
+    em: &mut EntityManager,
+    ps: &mut PhysicsState,
+    id: usize,
+    template: &crate::world::AnimationTemplate,
+    corpse_lifetime: Option<f32>,
+) {
+    let t = em.transforms.get(id).unwrap();
+    let root = em.skellingtons.get(id).unwrap();
+    let world = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position);
+    let def = &template.ragdoll;
+    let tumble = corpse_lifetime.is_none();
+    let head_velocity = em
+        .enemy_controllers
+        .get(id)
+        .and_then(|enemy| enemy.severed_head_velocity)
+        .filter(|_| !tumble && template.severed_model.is_some());
+    let mut active = Active {
+        head_detached: head_velocity.is_some(),
+        age: 0.0,
+        corpse_lifetime,
+        drives: Vec::with_capacity(def.parts.len()),
+        bodies: Vec::with_capacity(def.parts.len()),
+        bindings: vec![(0, Mat4::IDENTITY); def.owners.len()],
+        world,
+        inverse: world.inverse(),
+    };
+    let mut velocity = Vector::zeros();
+    if let Some(handle) = em.physics_handles.get(id) {
+        let body = &mut ps.rigid_body_set[handle.rigid_body];
+        velocity = *body.linvel();
+        if tumble {
+            active.bodies.push(handle.rigid_body);
+        } else {
             body.set_enabled(false);
         }
-        let animator = em.animators.get(id).unwrap();
-        let pose = &animator.get_current_animation().unwrap().current_pose;
-        for (index, part) in def.parts.iter().enumerate() {
-            let pos = world.transform_point3(
-                root.global_transform_by_id(part.bone)
-                    .unwrap()
-                    .w_axis
-                    .truncate(),
-            );
-            let rot = t.rotation
-                * pose[part.bone]
-                    .to_scale_rotation_translation()
-                    .1
-                    .normalize();
-            let body = RigidBodyBuilder::dynamic()
-                .translation(pos.to_array().into())
-                .linvel(velocity)
-                .angular_damping(3.0)
-                .linear_damping(0.4)
-                .additional_solver_iterations(6)
-                .build();
-            let handle = ps.rigid_body_set.insert(body);
-            ps.rigid_body_set[handle].set_rotation(glam_to_nalgebra_quat(rot), true);
-            let collider = ColliderBuilder::new(part.shape.clone())
-                .mass(part.mass)
-                .collision_groups(InteractionGroups::new(
-                    GROUP_RAGDOLL.into(),
-                    (GROUP_TERRAIN | GROUP_PLAYER).into(),
-                ))
-                .build();
-            ps.collider_set
-                .insert_with_parent(collider, handle, &mut ps.rigid_body_set);
-            if let Some(kick) = head_velocity.filter(|_| def.head == Some(index)) {
-                let body = &mut ps.rigid_body_set[handle];
-                body.set_linvel(velocity + Vector::new(kick.x, kick.y, kick.z), true);
-                body.set_angvel(Vector::new(kick.z, 0.0, -kick.x) * 3.0, true);
-            } else if let Some((p, profile, mut joint)) = part.parent {
-                let parent = active.bodies[p];
-                let a = &ps.rigid_body_set[parent];
-                let b = &ps.rigid_body_set[handle];
-                // Only the anchor follows the animated pose. Using its rotation
-                // here would make the death frame the joint's neutral posture.
-                let anchor = a
-                    .position()
-                    .inverse_transform_point(&(*b.translation()).into());
-                joint.set_local_anchor1(anchor);
-                active.drives.push(JointDrive {
-                    handle: ps.impulse_joint_set.insert(parent, handle, joint, true),
-                    profile,
-                    initial: angles(a, b),
-                });
-            }
-            active.bodies.push(handle);
-        }
-        active.bind(root, def, ps);
-        em.ragdolls.insert(id, active);
     }
+    let animator = em.animators.get(id).unwrap();
+    let pose = &animator.get_current_animation().unwrap().current_pose;
+    for (index, part) in def.parts.iter().enumerate().skip(active.bodies.len()) {
+        let pos = world.transform_point3(
+            root.global_transform_by_id(part.bone)
+                .unwrap()
+                .w_axis
+                .truncate(),
+        );
+        let rot = t.rotation
+            * pose[part.bone]
+                .to_scale_rotation_translation()
+                .1
+                .normalize();
+        // The borrowed root already carries the post-impact spin.
+        if tumble {
+            velocity = ps.rigid_body_set[active.bodies[0]].velocity_at_point(&pos.into());
+        }
+        let body = RigidBodyBuilder::dynamic()
+            .translation(pos.to_array().into())
+            .linvel(velocity)
+            .angular_damping(3.0)
+            .linear_damping(0.4)
+            .additional_solver_iterations(6)
+            .build();
+        let handle = ps.rigid_body_set.insert(body);
+        ps.rigid_body_set[handle].set_rotation(glam_to_nalgebra_quat(rot), true);
+        let collider = ColliderBuilder::new(part.shape.clone())
+            .mass(part.mass)
+            .collision_groups(InteractionGroups::new(
+                GROUP_RAGDOLL.into(),
+                // The shell carries rolling contacts. Tucked legs must not
+                // catch on terrain and lever the crawler back onto its feet.
+                if tumble {
+                    0
+                } else {
+                    GROUP_TERRAIN | GROUP_PLAYER
+                }
+                .into(),
+            ))
+            .build();
+        ps.collider_set
+            .insert_with_parent(collider, handle, &mut ps.rigid_body_set);
+        if let Some(kick) = head_velocity.filter(|_| def.head == Some(index)) {
+            let body = &mut ps.rigid_body_set[handle];
+            body.set_linvel(velocity + Vector::new(kick.x, kick.y, kick.z), true);
+            body.set_angvel(Vector::new(kick.z, 0.0, -kick.x) * 3.0, true);
+        } else if let Some((p, profile, mut joint)) = part.parent {
+            let parent = active.bodies[p];
+            let a = &ps.rigid_body_set[parent];
+            let b = &ps.rigid_body_set[handle];
+            // Only the anchor follows the animated pose. Using its rotation
+            // here would make the death frame the joint's neutral posture.
+            let anchor = a
+                .position()
+                .inverse_transform_point(&(*b.translation()).into());
+            joint.set_local_anchor1(anchor);
+            let frame = a.rotation() * joint.local_frame1().rotation;
+            active.drives.push(JointDrive {
+                handle: ps.impulse_joint_set.insert(parent, handle, joint, true),
+                profile,
+                initial: angles(&frame, b),
+            });
+        }
+        active.bodies.push(handle);
+    }
+    active.bind(root, def, ps);
+    em.ragdolls.insert(id, active);
 }
 
 pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffer, dt: f32) {
     for entry in em.ragdolls.iter_mut() {
         let id = entry.key();
         let active = entry.value_mut();
-        if active.age >= active.lifetime {
+        if active
+            .corpse_lifetime
+            .is_some_and(|limit| active.age >= limit)
+        {
             continue;
+        }
+        if !active.is_corpse() {
+            let t = em.transforms.get(id).unwrap();
+            active.inverse =
+                Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position).inverse();
         }
         let root = em.skellingtons.get_mut(id).unwrap();
         let animator = em.animators.get_mut(id).unwrap();
@@ -441,7 +571,10 @@ pub fn update(em: &mut EntityManager, ps: &PhysicsState, cmds: &mut CommandBuffe
             .unwrap();
         active.pose(root, ps, &mut clip.current_pose);
         active.age += dt;
-        if active.age >= active.lifetime {
+        if active
+            .corpse_lifetime
+            .is_some_and(|limit| active.age >= limit)
+        {
             despawn_effects(cmds, root, active.world);
             em.entity_trashcan.push(id);
         }

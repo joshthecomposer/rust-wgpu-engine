@@ -11,6 +11,7 @@ use crate::{
     lights::Lights,
     physics::PhysicsState,
     sound::sound_manager::SoundManager,
+    state_machines::enemy::EnemyAiMode,
 };
 
 pub struct EntityEditor {
@@ -178,6 +179,15 @@ impl EntityEditor {
             .position([0.0, 0.0], imgui::Condition::FirstUseEver)
             .collapsed(true, imgui::Condition::FirstUseEver)
             .build(|| {
+                ui.text("Enemy AI");
+                ui.same_line();
+                ui.radio_button("Idle", &mut em.enemy_ai_mode, EnemyAiMode::Idle);
+                ui.same_line();
+                ui.radio_button("Chase only", &mut em.enemy_ai_mode, EnemyAiMode::ChaseOnly);
+                ui.same_line();
+                ui.radio_button("Full", &mut em.enemy_ai_mode, EnemyAiMode::Full);
+                ui.separator();
+
                 // Hoist the vars!
                 let mut entity_types: Vec<String> =
                     em.entity_type_register.keys().map(|k| k.clone()).collect();

@@ -214,6 +214,8 @@ fn store_clip(
     animation.looping = !matches!(
         name,
         "Death"
+            | "Bite"
+            | "Lunge"
             | "Slash"
             | "Slash2"
             | "DashF"

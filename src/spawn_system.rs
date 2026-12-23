@@ -22,6 +22,9 @@ pub struct RoundData {
     health_override: Option<f32>,
     #[serde(default)]
     spawned: bool,
+    /// Unarmed entity types occupy the first slots of the wave.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unarmed: Vec<String>,
     /// Repeat the weapon list in order until the wave is filled.
     #[serde(default)]
     weapons: Option<Vec<String>>,
@@ -71,7 +74,7 @@ impl SpawnManager {
         if curr.spawned {
             // Corpses can outlive the round that spawned them.
             em.current_round_enemies
-                .retain(|&id| !em.ragdolls.contains(id));
+                .retain(|&id| !em.ragdolls.get(id).is_some_and(|r| r.is_corpse()));
             if em.current_round_enemies.is_empty() {
                 self.rounds.pop_front();
             }
@@ -91,47 +94,28 @@ impl SpawnManager {
         for i in 0..round_data.amount as usize {
             match Self::find_spawn_point(em, ps) {
                 Some(point) => {
-                    let weapon_type = if let Some(ws) = weapons {
-                        &ws[i % ws.len()]
+                    let mut instance = if let Some(kind) = round_data.unarmed.get(i) {
+                        EntityInstance::new(kind.clone(), point, Quat::IDENTITY)
                     } else {
-                        &enemy_weapon_types[em.rng.random_range(0..enemy_weapon_types.len())]
+                        let weapon_type = if let Some(ws) = weapons {
+                            &ws[(i - round_data.unarmed.len()) % ws.len()]
+                        } else {
+                            &enemy_weapon_types[em.rng.random_range(0..enemy_weapon_types.len())]
+                        };
+                        let profile = EnemyProfile::for_weapon(weapon_type);
+                        let mut enemy =
+                            EntityInstance::new(profile.entity_type.into(), point, Quat::IDENTITY);
+                        let mut weapon =
+                            EntityInstance::new(weapon_type.clone(), Vec3::ZERO, Quat::IDENTITY);
+                        weapon.faction = Some("Item".into());
+                        enemy.weapons = Some(vec![weapon]);
+                        enemy
                     };
-
-                    let instance = EntityInstance {
-                        entity_type: EnemyProfile::for_weapon(weapon_type)
-                            .entity_type
-                            .to_string(),
-                        position: point,
-                        faction: Some("Enemy".to_string()),
-                        rotation: Quat::IDENTITY,
-                        weapons: Some(vec![EntityInstance {
-                            entity_type: weapon_type.to_string(),
-                            position: Vec3::ZERO,
-                            rotation: Quat::IDENTITY,
-                            faction: Some("Item".to_string()),
-                            base_speed: None,
-                            jump_height: None,
-                            health: None,
-                            max_health: None,
-                            mana: None,
-                            max_mana: None,
-                            level: None,
-                            name: None,
-                            weapons: None,
-                            cleanup_timer: None,
-                            pickup_range: None,
-                        }]),
-                        base_speed: Some(3.5),
-                        health: Some(round_data.health_override.unwrap_or(5.0)),
-                        max_health: round_data.health_override,
-                        mana: None,
-                        max_mana: None,
-                        level: None,
-                        name: None,
-                        jump_height: Some(1.0),
-                        cleanup_timer: None,
-                        pickup_range: None,
-                    };
+                    instance.faction = Some("Enemy".into());
+                    instance.base_speed = Some(5.0);
+                    instance.health = Some(round_data.health_override.unwrap_or(5.0));
+                    instance.max_health = round_data.health_override;
+                    instance.jump_height = Some(1.0);
                     let parent_id = em.create_mesh_entity(&instance, ps, assets);
                     em.populate_inventory(parent_id, &instance, ps, assets);
                     em.current_round_enemies.push(parent_id);
@@ -205,18 +189,21 @@ impl Default for SpawnManager {
                     amount: 1,
                     health_override: None,
                     spawned: false,
+                    unarmed: Vec::new(),
                     weapons: Some(vec!["OrcSword".to_string(), "DoubleAxe".to_string()]),
                 },
                 RoundData {
                     amount: 2,
                     health_override: None,
                     spawned: false,
+                    unarmed: Vec::new(),
                     weapons: Some(vec!["OrcSword".to_string(), "DoubleAxe".to_string()]),
                 },
                 RoundData {
                     amount: 4,
                     health_override: None,
                     spawned: false,
+                    unarmed: Vec::new(),
                     weapons: Some(vec![
                         "OrcSword".to_string(),
                         "OrcSword".to_string(),

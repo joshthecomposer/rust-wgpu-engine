@@ -404,6 +404,14 @@ impl Game {
                     self.time.fixed_dt,
                 );
 
+                crate::state_machines::enemy::crawler::update(
+                    &mut self.world.ecs,
+                    &self.assets,
+                    &mut self.physics,
+                    &mut self.command_buffer,
+                    self.time.fixed_dt,
+                );
+
                 projectile_system::update(
                     &mut self.world.ecs,
                     &self.assets,

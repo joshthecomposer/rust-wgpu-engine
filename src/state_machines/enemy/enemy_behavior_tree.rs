@@ -18,6 +18,7 @@ impl BehaviorTree {
 
     pub fn new(kind: &str) -> Self {
         match kind {
+            "crawler" => BehaviorTree::load_from_file("config/enemy_bt_crawler.json"),
             "orc_sword" => BehaviorTree::load_from_file("config/enemy_bt_orc_sword.json"),
             "melee" => BehaviorTree::load_from_file("config/enemy_bt_melee.json"),
             "ranged" => BehaviorTree::load_from_file("config/enemy_bt_ranged.json"),
@@ -55,6 +56,20 @@ impl BehaviorTree {
 
     fn evaluate_condition(&self, node: &ConditionNode, ctx: &mut BtContext) -> BtStatus {
         match node.condition {
+            ConditionKind::Within { distance } => {
+                if ctx.distance <= distance {
+                    BtStatus::Success
+                } else {
+                    BtStatus::Failure
+                }
+            }
+            ConditionKind::ReadyToLunge => {
+                if ctx.can_lunge && ctx.facing_player {
+                    BtStatus::Success
+                } else {
+                    BtStatus::Failure
+                }
+            }
             ConditionKind::CanSeePlayer => {
                 if ctx.can_see_player {
                     BtStatus::Success
@@ -191,6 +206,8 @@ pub struct ConditionNode {
 
 #[derive(Debug, Deserialize, Clone, Serialize, Copy, PartialEq)]
 pub enum ActionKind {
+    Bite,
+    Lunge,
     Observe,
     DodgeRecovery,
     StartCombo,
@@ -203,6 +220,8 @@ pub enum ActionKind {
 
 #[derive(Debug, Deserialize, Clone, Serialize)]
 pub enum ConditionKind {
+    Within { distance: f32 },
+    ReadyToLunge,
     CanSeePlayer,
     InAggroRange,
     InMeleeRange,
@@ -218,6 +237,7 @@ pub enum BtStatus {
 
 #[derive(Default, Debug)]
 pub struct BtContext {
+    pub can_lunge: bool,
     pub can_see_player: bool,
     pub dt: f32,
     pub distance: f32,

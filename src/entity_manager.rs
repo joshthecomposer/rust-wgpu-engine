@@ -39,7 +39,7 @@ use crate::{
     sparse_set::SparseSet,
     state_machines::enemy::{
         enemy_behavior_tree::{self, BehaviorTree},
-        EnemyProfile,
+        EnemyAiMode, EnemyProfile,
     },
     util::constants::{GRAVITY, GROUP_PLAYER},
     wgpu_backend::model::Model,
@@ -86,6 +86,7 @@ pub struct EntityManager {
     pub impulse_applied: SparseSet<bool>,
     pub player_controllers: SparseSet<PlayerController>,
     pub enemy_controllers: SparseSet<EnemyController>,
+    pub enemy_ai_mode: EnemyAiMode,
     pub destinations: SparseSet<Vec3>,
     pub rng: ChaCha8Rng,
     pub selected: Vec<usize>,
@@ -185,6 +186,7 @@ impl EntityManager {
             impulse_applied: SparseSet::with_capacity(max_entities),
             player_controllers: SparseSet::with_capacity(max_entities),
             enemy_controllers: SparseSet::with_capacity(max_entities),
+            enemy_ai_mode: EnemyAiMode::default(),
             destinations: SparseSet::with_capacity(max_entities),
             rng: ChaCha8Rng::seed_from_u64(100),
             selected: Vec::new(),
@@ -532,9 +534,17 @@ impl EntityManager {
                     "Enemy" => {
                         self.destinations.insert(parent_id, position);
 
+                        // Unarmed crawlers have no equipped weapon to assign their tree.
+                        if instance.entity_type == "BloodsacCrawler" {
+                            self.behavior_trees
+                                .insert(parent_id, BehaviorTree::new("crawler"));
+                        }
+
                         self.enemy_controllers.insert(
                             parent_id,
                             EnemyController {
+                                crawler: (instance.entity_type == "BloodsacCrawler")
+                                    .then(Default::default),
                                 stagger: archetype.stagger.unwrap_or_default(),
                                 ..Default::default()
                             },
