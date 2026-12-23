@@ -7,6 +7,8 @@ var s_diffuse: sampler;
 
 @group(1) @binding(0)
 var<uniform> camera: CameraUniform;
+@group(1) @binding(1) var shaft_volume: texture_3d<f32>;
+@group(1) @binding(2) var shaft_sampler: sampler;
 
 @group(2) @binding(0)
 var<uniform> bone_matrices: array<mat4x4<f32>, MAX_BONES>;

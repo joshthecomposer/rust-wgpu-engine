@@ -151,6 +151,7 @@ pub fn build(
     };
 
     let sky_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/atmosphere.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/skybox.wgsl"),
     );

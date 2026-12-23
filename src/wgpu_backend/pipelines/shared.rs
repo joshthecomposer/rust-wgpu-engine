@@ -62,18 +62,32 @@ pub fn build_layouts(device: &wgpu::Device) -> SharedLayouts {
 
     let camera = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("camera_bind_group_layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: Some(
-                    std::num::NonZeroU64::new(std::mem::size_of::<CameraUniform>() as u64).unwrap(),
-                ),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(size_of::<CameraUniform>() as u64),
+                },
+                count: None,
             },
-            count: None,
-        }],
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                ..sampler
+            },
+        ],
     });
 
     let dir_light = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -151,27 +165,43 @@ pub fn build_layouts(device: &wgpu::Device) -> SharedLayouts {
     }
 }
 
-pub fn build_camera_binding(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    initial: CameraUniform,
-) -> CameraBinding {
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+pub fn camera_buffer(device: &wgpu::Device, initial: CameraUniform) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("Camera buffer"),
         contents: bytemuck::cast_slice(&[initial]),
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-    });
+    })
+}
 
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+pub fn camera_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    buffer: &wgpu::Buffer,
+    volume: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("camera_bind_group"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    });
-
-    CameraBinding { buffer, bind_group }
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(volume),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+        ],
+    })
 }
 
 pub fn build_dir_light_buffer(device: &wgpu::Device, initial: DirLightUniform) -> DirLightBinding {

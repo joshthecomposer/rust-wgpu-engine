@@ -174,6 +174,7 @@ pub fn build(
     });
 
     let shader_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/atmosphere.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/model/lighting.wgsl"),
         include_str!("../../../resources/shaders/model/animated_model.wgsl"),

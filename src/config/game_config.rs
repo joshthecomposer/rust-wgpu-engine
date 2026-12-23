@@ -98,6 +98,8 @@ pub struct FogConfig {
     pub start_distance: f32,
     pub scattering_strength: f32,
     pub scattering_power: f32,
+    pub shaft_strength: f32,
+    pub shaft_anisotropy: f32,
 }
 
 impl Default for FogConfig {
@@ -110,11 +112,15 @@ impl Default for FogConfig {
             start_distance: 5.0,
             scattering_strength: 0.48,
             scattering_power: 10.0,
+            shaft_strength: Self::DEFAULT_SHAFT_STRENGTH,
+            shaft_anisotropy: 0.55,
         }
     }
 }
 
 impl FogConfig {
+    pub const DEFAULT_SHAFT_STRENGTH: f32 = 0.35;
+
     pub fn daylight() -> Self {
         Self {
             color: glam::vec3(0.54, 0.64, 0.82),

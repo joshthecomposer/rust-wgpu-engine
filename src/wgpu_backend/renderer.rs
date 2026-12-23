@@ -26,6 +26,7 @@ use crate::{
             ribbons::RibbonRenderer,
             shadows::{self, ShadowResources},
             shared::{self, CameraBinding, DirLightBinding, SharedLayouts},
+            volumetrics::Volumetrics,
             skybox::{self, SkyboxResources},
             static_model::{self, StaticBatch, StaticModelResources},
         },
@@ -69,6 +70,7 @@ pub struct Renderer {
     pub gizmo: GizmoRenderer,
     pub render_gizmos: bool,
     pub shadows: ShadowResources,
+    volumetrics: Volumetrics,
     pub world_draws: WorldDraws,
 }
 
@@ -190,7 +192,6 @@ impl Renderer {
         let scene_hdr_format = hdr.scene_format;
 
         let shared_layouts = shared::build_layouts(&device);
-        let camera = shared::build_camera_binding(&device, &shared_layouts.camera, camera_uniform);
         let dir_light = shared::build_dir_light_buffer(&device, dir_light_uniform);
 
         let skybox = skybox::build(
@@ -222,6 +223,17 @@ impl Renderer {
             &shared_layouts,
             &animated_model.bones_layout,
         );
+        let buffer = shared::camera_buffer(&device, camera_uniform);
+        let volumetrics = Volumetrics::new(&device, &config, &buffer, &shadows.depth_view);
+        let camera = CameraBinding {
+            bind_group: shared::camera_group(
+                &device,
+                &shared_layouts.camera,
+                &buffer,
+                &volumetrics.view,
+            ),
+            buffer,
+        };
         let ao_depth = texture::Texture::create_depth_texture(&device, &config, "AO depth");
         let lighting_bind_group =
             shadows.lighting_bind_group(&device, &shared_layouts, &dir_light.buffer, &ao_depth.view);
@@ -281,6 +293,7 @@ impl Renderer {
             gizmo,
             render_gizmos: false,
             shadows,
+            volumetrics,
             world_draws: WorldDraws::new(),
         }
     }
@@ -295,6 +308,18 @@ impl Renderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+        self.volumetrics.resize(
+            &self.device,
+            &self.config,
+            &self.camera.buffer,
+            &self.shadows.depth_view,
+        );
+        self.camera.bind_group = shared::camera_group(
+            &self.device,
+            &self.shared_layouts.camera,
+            &self.camera.buffer,
+            &self.volumetrics.view,
+        );
 
         self.depth_texture =
             texture::Texture::create_depth_texture(&self.device, &self.config, "depth_texture");
@@ -531,6 +556,10 @@ impl Renderer {
             );
         }
 
+        if camera_uniform.fog_height.w > 0.0 {
+            self.volumetrics.integrate(&mut encoder);
+        }
+
         // Reuse the scene's textured batches and bone offsets. The main pass
         // samples this depth while writing to a separate depth attachment.
         if ao_active {
@@ -570,7 +599,7 @@ impl Renderer {
         let sky = self.skybox.environment(&self.device, &self.queue, lights.is_day());
         let mut lighting = lights.dir_light_uniform;
         lighting.diffuse_sh = sky.diffuse_sh;
-        lighting.gather_points(em, eye, alpha);
+        lighting.gather_points(em, eye, alpha, lights.elapsed_seconds);
         self.queue
             .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
 

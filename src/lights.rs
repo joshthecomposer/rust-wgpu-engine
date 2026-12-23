@@ -16,6 +16,46 @@ pub struct PointLight {
     pub color: Vec3,
     pub intensity: f32,
     pub radius: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<PointLightEffect>,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub struct PointLightEffect {
+    #[serde(rename = "type")]
+    pub kind: LightEffectKind,
+    pub period_seconds: f32,
+    /// Fraction of the configured peak intensity at the dimmest point.
+    pub min_fraction: f32,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LightEffectKind {
+    Pulse,
+    Flicker,
+}
+
+impl PointLight {
+    fn intensity_at(&self, seconds: f64, entity: usize) -> f32 {
+        let Some(effect) = self.effect else {
+            return self.intensity;
+        };
+        if effect.period_seconds <= 0.0 {
+            return self.intensity;
+        }
+        let phase = std::f64::consts::TAU * seconds / f64::from(effect.period_seconds);
+        let wave = match effect.kind {
+            LightEffectKind::Pulse => -phase.cos(),
+            LightEffectKind::Flicker => {
+                // Blend different frequencies and stagger nearby lights by entity.
+                let t = phase + entity as f64 * 2.4;
+                0.5 * t.sin() + 0.3 * (2.37 * t).sin() + 0.2 * (4.13 * t).sin()
+            }
+        };
+        let floor = effect.min_fraction.clamp(0.0, 1.0);
+        self.intensity * (floor + (1.0 - floor) * (0.5 + 0.5 * wave as f32))
+    }
 }
 
 // Keep in sync with DirLightUniform in model/lighting.wgsl.
@@ -115,6 +155,7 @@ impl AlternateLighting {
 }
 
 pub struct Lights {
+    pub elapsed_seconds: f64,
     pub dir_light: DirLight,
     pub material: MaterialLighting,
     pub night_fog: FogConfig,
@@ -135,6 +176,7 @@ pub struct Lights {
 impl Lights {
     pub fn new() -> Self {
         Self {
+            elapsed_seconds: 0.0,
             dir_light: DirLight::default_white(),
             material: MaterialLighting::default(),
             night_fog: FogConfig::default(),
@@ -237,6 +279,7 @@ impl DirLightUniform {
         em: &crate::entity_manager::EntityManager,
         eye: Vec3,
         alpha: f32,
+        seconds: f64,
     ) {
         // Keep the closest lights if a crowded fight exceeds the uniform budget.
         let mut distances = [f32::INFINITY; MAX_POINT_LIGHTS];
@@ -266,7 +309,7 @@ impl DirLightUniform {
             distances[index] = distance;
             self.points[index] = PointLightUniform {
                 position_inv_radius_sq: position.extend(1.0 / (light.radius * light.radius)),
-                radiance: (light.color * light.intensity).extend(0.0),
+                radiance: (light.color * light.intensity_at(seconds, entry.key())).extend(0.0),
             };
             count = (count + 1).min(MAX_POINT_LIGHTS);
         }

@@ -98,7 +98,7 @@
       "max_climb_angle": "Steepest slope characters can run up, in degrees from level (0 to 90). Lower values block gentler hills.",
       "steep_surface_friction": "Friction coefficient on steep mesh contacts. Lower values help characters slide past rock edges."
     },
-    "corpse_lifetime_seconds": 0.0,
+    "corpse_lifetime_seconds": 3.0,
     "ground_adhesion_strength": 0.65,
     "ground_normal_y": 0.9,
     "ground_snap_distance": 0.15,

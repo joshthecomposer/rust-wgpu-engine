@@ -295,6 +295,7 @@ pub fn build(
     depth_format: wgpu::TextureFormat,
 ) -> ParticleResources {
     let shader_source: &str = concat!(
+        include_str!("../../../resources/shaders/atmosphere.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/particles.wgsl"),
     );

@@ -9,6 +9,7 @@ pub mod shadows;
 pub mod shared;
 pub mod skybox;
 pub mod static_model;
+pub mod volumetrics;
 
 // Alpha-composite scene color and add opacity-weighted bloom.
 fn effect_targets(

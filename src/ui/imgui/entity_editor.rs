@@ -86,6 +86,8 @@ impl EntityEditor {
         changed |= ui.slider("Start distance", 0.0, 100.0, &mut fog.start_distance);
         changed |= ui.slider("Scattering strength", 0.0, 3.0, &mut fog.scattering_strength);
         changed |= ui.slider("Scattering power", 0.1, 100.0, &mut fog.scattering_power);
+        changed |= ui.slider("Light shaft strength", 0.0, 3.0, &mut fog.shaft_strength);
+        changed |= ui.slider("Light shaft anisotropy", 0.0, 0.9, &mut fog.shaft_anisotropy);
         if changed {
             self.fog_status = "Unsaved fog changes".into();
         }

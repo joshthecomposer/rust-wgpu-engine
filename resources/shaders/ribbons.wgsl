@@ -1,4 +1,6 @@
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
+@group(0) @binding(1) var shaft_volume: texture_3d<f32>;
+@group(0) @binding(2) var shaft_sampler: sampler;
 
 struct Ribbon {
     @builtin(position) position: vec4<f32>,

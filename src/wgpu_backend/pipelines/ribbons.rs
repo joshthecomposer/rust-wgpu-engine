@@ -34,6 +34,7 @@ impl RibbonRenderer {
             label: Some("Ribbon shader"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
+                    include_str!("../../../resources/shaders/atmosphere.wgsl"),
                     include_str!("../../../resources/shaders/fog.wgsl"),
                     include_str!("../../../resources/shaders/ribbons.wgsl"),
                 )

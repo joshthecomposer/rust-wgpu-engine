@@ -18,6 +18,7 @@ pub fn build(
     depth_format: wgpu::TextureFormat,
 ) -> GizmoPipeline {
     let gizmo_wgsl: &str = concat!(
+        include_str!("../../../resources/shaders/atmosphere.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/gizmo.wgsl"),
     );

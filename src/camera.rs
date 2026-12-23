@@ -4,6 +4,7 @@ use glam::{vec3, Mat4, Vec3};
 use winit::{dpi::PhysicalPosition, keyboard::KeyCode};
 
 use crate::{
+    config::game_config::FogConfig,
     entity_manager::EntityManager, enums_types::CameraState, input::InputState,
     physics::PhysicsState,
 };
@@ -22,6 +23,8 @@ pub struct CameraUniform {
     pub disk_color_radius: glam::Vec4,
     pub disk_params: glam::Vec4,
     pub ao_params: glam::Vec4,
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub shafts: glam::Vec4,
 }
 
 impl CameraUniform {
@@ -38,6 +41,8 @@ impl CameraUniform {
             disk_color_radius: glam::Vec4::ZERO,
             disk_params: glam::Vec4::ZERO,
             ao_params: glam::Vec4::ZERO,
+            inv_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            shafts: glam::Vec4::ZERO,
         }
     }
 
@@ -52,7 +57,20 @@ impl CameraUniform {
         self.fog_color_density = fog.color.extend(fog.density.max(0.0));
         self.fog_height = glam::vec4(fog.base_height, fog.height_falloff.max(0.0), far, 0.0);
         self.light_direction_power = light.unit_direction().extend(fog.scattering_power.max(0.01));
-        self.scattering = (light.diffuse * fog.scattering_strength.max(0.0)).extend(0.0);
+        // Fade halo occlusion out with the shafts so zero restores analytic fog smoothly.
+        self.scattering = (light.diffuse * fog.scattering_strength.max(0.0))
+            .extend((fog.shaft_strength / FogConfig::DEFAULT_SHAFT_STRENGTH).clamp(0.0, 1.0));
+        self.inv_view_proj = Mat4::from_cols_array_2d(&self.view_proj)
+            .inverse()
+            .to_cols_array_2d();
+        // Cover the directional shadow region, independent of the distant sky.
+        let end = far.min(3.0 * lights.bounds);
+        self.fog_height.w = (end - self.eye_start.w).max(0.0);
+        self.shafts = (light.diffuse * fog.shaft_strength.max(0.0))
+            .extend(fog.shaft_anisotropy.clamp(0.0, 0.9));
+        if self.fog_color_density.w == 0.0 || self.shafts.truncate() == Vec3::ZERO {
+            self.fog_height.w = 0.0;
+        }
 
         let disk = lights.disk;
         // Chord length between unit rays at the center and edge of the disk.

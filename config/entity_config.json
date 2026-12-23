@@ -10,8 +10,13 @@
       "point_light": {
         "offset": [0.0, 2.42, 0.0],
         "color": [0.065, 0.54, 1.0],
-        "intensity": 96.0,
-        "radius": 8.0
+        "intensity": 192.0,
+        "radius": 8.0,
+        "effect": {
+          "type": "pulse",
+          "period_seconds": 4.0,
+          "min_fraction": 0.1
+        }
       }
     },
     "SphereRock": {
