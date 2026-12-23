@@ -91,6 +91,8 @@ pub struct EntityTypeHelper {
     pub item_bones: Option<ItemBoneNames>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile_light: Option<crate::lights::PointLight>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile_launch_sound: Option<SoundType>,
     /// Light attached to the entity itself, independent of any projectiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point_light: Option<crate::lights::PointLight>,
@@ -120,6 +122,7 @@ impl Default for EntityTypeHelper {
             animation_properties: None,
             item_bones: None,
             projectile_light: None,
+            projectile_launch_sound: None,
             point_light: None,
             emissive_strength: None,
             stagger: None,

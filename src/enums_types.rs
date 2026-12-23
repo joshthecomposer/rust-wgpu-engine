@@ -415,6 +415,7 @@ pub enum SoundType {
     StopRunning,
     Bloop,
     Whee,
+    LaunchFireball,
 }
 
 impl Display for SoundType {
@@ -427,6 +428,7 @@ impl Display for SoundType {
             SoundType::Land => write!(f, "Land"),
             SoundType::StopRunning => write!(f, "StopRunning"),
             SoundType::Bloop => write!(f, "Bloop"),
+            SoundType::LaunchFireball => write!(f, "LaunchFireball"),
             SoundType::Whee => write!(f, "Whee"),
         }
     }
@@ -439,6 +441,7 @@ impl SoundType {
             "MooseHuff" => Some(SoundType::MooseHuff),
             "Music" => Some(SoundType::Music),
             "Bloop" => Some(SoundType::Bloop),
+            "LaunchFireball" => Some(SoundType::LaunchFireball),
             "Whee" => Some(SoundType::Whee),
             _ => panic!("Invalid SoundType passed in."),
         }

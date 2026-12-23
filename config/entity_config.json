@@ -836,6 +836,7 @@
       "root_bone": null
     },
     "IceStaff": {
+      "projectile_launch_sound": "LaunchFireball",
       "rot_correction": [
         0.0,
         0.0,
@@ -1560,6 +1561,7 @@
       "root_bone": "Root"
     },
     "FireStaff": {
+      "projectile_launch_sound": "LaunchFireball",
       "rot_correction": [
         0.0,
         0.0,
@@ -1590,6 +1592,7 @@
       "root_bone": null
     },
     "Staff": {
+      "projectile_launch_sound": "LaunchFireball",
       "rot_correction": [
         0.0,
         0.0,

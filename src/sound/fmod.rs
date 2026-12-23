@@ -5,8 +5,6 @@ use libc::{c_char, c_int, c_uint, c_void};
 pub type FMOD_STUDIO_SYSTEM = *mut c_void;
 pub type FMOD_SYSTEM = *mut c_void;
 pub const FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY: c_int = 0;
-pub const FMOD_STUDIO_EVENT_PROPERTY_SCHEDULE_DELAY: c_int = 1;
-pub const FMOD_STUDIO_EVENT_PROPERTY_MINIMUM_DISTANCE: c_int = 3;
 pub type FMOD_STUDIO_BANK = *mut c_void;
 pub type FMOD_STUDIO_EVENTDESCRIPTION = *mut c_void;
 pub type FMOD_RESULT = c_int;
@@ -51,16 +49,6 @@ extern "C" {
     pub fn FMOD_Studio_System_GetCoreSystem(
         system: FMOD_STUDIO_SYSTEM,
         core: *mut FMOD_SYSTEM,
-    ) -> FMOD_RESULT;
-
-    pub fn FMOD_Studio_EventInstance_SetTimelinePosition(
-        event: FMOD_STUDIO_EVENTINSTANCE,
-        position_ms: c_int,
-    ) -> FMOD_RESULT;
-
-    pub fn FMOD_Studio_EventInstance_SetVolume(
-        event: FMOD_STUDIO_EVENTINSTANCE,
-        volume: f32,
     ) -> FMOD_RESULT;
 
     pub fn FMOD_Studio_EventInstance_SetProperty(

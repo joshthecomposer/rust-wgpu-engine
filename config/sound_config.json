@@ -7,6 +7,7 @@
     "Music": "event:/music",
     "StopRunning": "event:/stop_running",
     "Land": "event:/land",
+    "LaunchFireball": "event:/launch_fireball",
     "Whee": "event:/whee"
   },
   "master_volume": 1.0,

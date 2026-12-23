@@ -11,18 +11,6 @@
   const active2d = new Map();
   /** @type {Map<number, object[]>} entity id -> instances (reserved; native path may use later) */
   const active3dByEntity = new Map();
-  const launches = new Map();
-
-  function fadeLaunches(now) {
-    for (const [inst, { end, fadeMs }] of launches) {
-      const remaining = end - now;
-      if (remaining >= fadeMs) continue;
-      if (remaining > 0 && inst.setVolume(remaining / fadeMs) === 0) continue;
-      inst.stop(STUDIO_STOP_IMMEDIATE);
-      inst.release();
-      launches.delete(inst);
-    }
-  }
 
   let pendingConfig = null;
   let runtimeStarting = false;
@@ -212,15 +200,9 @@
       return booted && studio !== null;
     },
 
-    stopLaunches() {
-      fadeLaunches(Infinity);
-      if (studio) checkFmodResult(studio.update(), "studio.update");
-    },
-
     update() {
       if (!studio) return;
       try {
-        if (launches.size) fadeLaunches(performance.now());
         checkFmodResult(studio.update(), "studio.update");
       } catch (e) {
         console.warn("[LearnOpenglFmod] update", e);
@@ -283,7 +265,7 @@
      * @param {number} y
      * @param {number} z  already converted to FMOD space from Rust
      */
-    play3d(soundKey, x, y, z, playerStep, launchSeconds, fadeSeconds, offsetMs, minDistance) {
+    play3d(soundKey, x, y, z, playerStep) {
       if (!studio) return;
       const desc = descriptions.get(soundKey);
       if (!desc) {
@@ -307,25 +289,8 @@
           "player footstep priority"
         );
       }
-      if (launchSeconds > 0) {
-        const FMOD = globalThis.__LearnOpenglFmodFMOD;
-        checkFmodResult(
-          inst.setProperty(FMOD.STUDIO_EVENT_PROPERTY_SCHEDULE_DELAY, 0),
-          "launch schedule delay"
-        );
-        checkFmodResult(inst.setTimelinePosition(offsetMs), "launch seek");
-        checkFmodResult(
-          inst.setProperty(FMOD.STUDIO_EVENT_PROPERTY_MINIMUM_DISTANCE, minDistance),
-          "launch minimum distance"
-        );
-      }
-      const result = inst.start();
-      checkFmodResult(result, "play3d");
-      if (result === 0 && launchSeconds > 0) {
-        launches.set(inst, { end: performance.now() + launchSeconds * 1000, fadeMs: fadeSeconds * 1000 });
-      } else {
-        inst.release();
-      }
+      checkFmodResult(inst.start(), "play3d");
+      inst.release();
     },
 
     /**

@@ -1,7 +1,7 @@
 use glam::vec3;
 
 use crate::{
-    command_buffer::{CommandBuffer, PartCmd, PartKind, SoundCmd, SoundKind},
+    command_buffer::{CommandBuffer, PartCmd, PartKind},
     entity_manager::EntityManager,
     physics::PhysicsState,
 };
@@ -73,19 +73,17 @@ fn spawn_projectiles(
         };
 
         let weapon = em.entity_types.get(id).map(String::as_str);
-        if let Some(light) = weapon
-            .and_then(|name| em.entity_type_register.get(name))
-            .and_then(|config| config.projectile_light)
-        {
-            em.point_lights.insert(sphere_id, light);
+        if let Some(config) = weapon.and_then(|name| em.entity_type_register.get(name)) {
+            if let Some(light) = config.projectile_light {
+                em.point_lights.insert(sphere_id, light);
+            }
+            if let (Some(sound), Some(origin)) =
+                (&config.projectile_launch_sound, em.world_weapon_tips.get(id))
+            {
+                cmds.sound3d(sound.clone(), *origin);
+            }
         }
         if matches!(weapon, Some("Staff" | "FireStaff" | "IceStaff")) {
-            // Snapshot the muzzle position before physics moves the projectile.
-            if let Some(origin) = em.world_weapon_tips.get(id) {
-                cmds.sound.push(SoundCmd {
-                    kind: SoundKind::ProjectileLaunch(*origin),
-                });
-            }
             cmds.particles.push(PartCmd {
                 name: "StaffProjectileTrail".into(),
                 kind: PartKind::FollowEntity(sphere_id),

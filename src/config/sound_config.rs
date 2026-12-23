@@ -25,6 +25,10 @@ impl Default for SoundConfig {
         sounds.insert(SoundType::StopRunning, "event:/stop_running".to_string());
         sounds.insert(SoundType::Jump, "event:/jump".to_string());
         sounds.insert(SoundType::Land, "event:/land".to_string());
+        sounds.insert(
+            SoundType::LaunchFireball,
+            "event:/launch_fireball".to_string(),
+        );
         sounds.insert(SoundType::Whee, "event:/whee".to_string());
         sounds.insert(SoundType::Bloop, "event:/bloop".to_string());
 
