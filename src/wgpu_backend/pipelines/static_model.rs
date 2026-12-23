@@ -78,6 +78,12 @@ impl StaticModelResources {
                     instance.bend = [bend.x, bend.y, plant.base_y];
                 }
                 instance.emissive_strength = asset.emissive_strength;
+                if let Some(id) = id.filter(|_| asset.emissive_strength > 0.0) {
+                    if let Some(light) = em.point_lights.get(id) {
+                        instance.emissive_strength *=
+                            light.effect_fraction(lights.elapsed_seconds, id);
+                    }
+                }
                 scratch.push(instance);
                 for (light, instances) in shadows.iter().zip(&mut nearby) {
                     // Compact each light's casters once for all six faces.

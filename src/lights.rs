@@ -38,11 +38,15 @@ pub enum LightEffectKind {
 
 impl PointLight {
     fn intensity_at(&self, seconds: f64, entity: usize) -> f32 {
+        self.intensity * self.effect_fraction(seconds, entity)
+    }
+
+    pub(crate) fn effect_fraction(&self, seconds: f64, entity: usize) -> f32 {
         let Some(effect) = self.effect else {
-            return self.intensity;
+            return 1.0;
         };
         if effect.period_seconds <= 0.0 {
-            return self.intensity;
+            return 1.0;
         }
         let phase = std::f64::consts::TAU * seconds / f64::from(effect.period_seconds);
         let wave = match effect.kind {
@@ -54,7 +58,7 @@ impl PointLight {
             }
         };
         let floor = effect.min_fraction.clamp(0.0, 1.0);
-        self.intensity * (floor + (1.0 - floor) * (0.5 + 0.5 * wave as f32))
+        floor + (1.0 - floor) * (0.5 + 0.5 * wave as f32)
     }
 }
 

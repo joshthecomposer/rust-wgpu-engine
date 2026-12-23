@@ -16,7 +16,7 @@ struct CameraUniform {
     shafts: vec4<f32>, // directional radiance, Henyey-Greenstein anisotropy
     fog_noise: vec4<f32>, // strength, frequency, detail, turbulence
     fog_offsets: vec4<f32>, // large and small noise lattice offsets in XZ
-    noise_contrast: vec4<f32>, // x amplifies variations before density clamping
+    fog_params: vec4<f32>, // noise contrast, ambient shadow strength, padding
     mist: vec4<f32>, // density, elevation, height, point light strength
 }
 

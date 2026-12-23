@@ -14,7 +14,7 @@
         "radius": 8.0,
         "effect": {
           "type": "pulse",
-          "period_seconds": 4.0,
+          "period_seconds": 2.0,
           "min_fraction": 0.1
         }
       }

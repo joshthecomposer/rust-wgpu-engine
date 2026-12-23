@@ -19,10 +19,10 @@ fn ray_fog(ray: vec3<f32>, distance_to_surface: f32) -> Fog {
         let beyond = exp(-fog_optical_depth(ray, start, span - camera.fog_height.w));
         let alignment = saturate(dot(ray, camera.light_direction_power.xyz));
         let halo = pow(alignment, camera.light_direction_power.w);
-        scattering += camera.scattering.rgb * halo * transmission * (1.0 - beyond);
+        scattering += (camera.fog_color_density.rgb + camera.scattering.rgb * halo) * transmission * (1.0 - beyond);
         transmission *= beyond;
     }
-    return Fog(scattering + camera.fog_color_density.rgb * (1.0 - transmission), transmission);
+    return Fog(scattering, transmission);
 }
 
 fn world_fog(position: vec3<f32>) -> Fog {

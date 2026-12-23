@@ -134,6 +134,7 @@ impl EntityEditor {
         changed |= ui.slider("Scattering strength", 0.0, 3.0, &mut fog.scattering_strength);
         changed |= ui.slider("Scattering power", 0.1, 100.0, &mut fog.scattering_power);
         changed |= ui.slider("Point light scattering", 0.0, 5.0, &mut fog.point_light_strength);
+        changed |= ui.slider("Ambient fog shadows", 0.0, 1.0, &mut fog.ambient_shadow_strength);
         changed |= ui.slider("Light shaft strength", 0.0, 3.0, &mut fog.shaft_strength);
         changed |= ui.slider("Light shaft anisotropy", 0.0, 0.9, &mut fog.shaft_anisotropy);
         ui.separator();

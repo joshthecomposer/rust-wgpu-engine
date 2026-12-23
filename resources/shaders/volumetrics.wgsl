@@ -70,7 +70,7 @@ fn density_scale(position: vec3<f32>) -> f32 {
     let drift = camera.fog_offsets;
     let broad = fog_noise_at(p - vec3<f32>(drift.x, 0.0, drift.y));
     let fine = fog_noise_at(p * 3.0 - vec3<f32>(drift.z, 0.0, drift.w) + 13.0);
-    let field = clamp((broad + noise.z * fine) * camera.noise_contrast.x, -1.0, 1.0);
+    let field = clamp((broad + noise.z * fine) * camera.fog_params.x, -1.0, 1.0);
     return 1.0 + noise.x * field;
 }
 
@@ -135,7 +135,8 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
         let next_transmission = transmission * exp(-extinction);
         var incident = halo + point_scattering(center, mask);
         var lit = -1.0;
-        if camera.scattering.w > 0.0 {
+        var ambient = camera.fog_color_density.rgb;
+        if camera.scattering.w > 0.0 || camera.fog_params.y > 0.0 {
             let travel = mix(previous, span, jitter.z);
             let sample_world = origin + sample_ray * travel;
             let view_depth = (camera.eye_start.w + travel) * depth_per_meter;
@@ -143,8 +144,11 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
             let old = history_at(center, f32(size.z - 1u));
             lit = select(visible, mix(visible, old, temporal.jitter_weight.w), old >= 0.0);
             incident += shafts * lit - halo * ((1.0 - lit) * camera.scattering.w);
+            // Retain cool skylight in shadow. Fade back to analytic fog at the grid edge.
+            let shade = (1.0 - lit) * camera.fog_params.y * (1.0 - smoothstep(0.9, 1.0, t));
+            ambient *= 1.0 - shade * vec3<f32>(0.85, 0.72, 0.52);
         }
-        scattering += incident * max(transmission - next_transmission, 0.0);
+        scattering += (ambient + incident) * max(transmission - next_transmission, 0.0);
         textureStore(output_history, vec3<u32>(id.xy, i), vec4<f32>(lit));
         textureStore(output_volume, vec3<u32>(id.xy, i), vec4<f32>(scattering, next_transmission));
         previous = span;

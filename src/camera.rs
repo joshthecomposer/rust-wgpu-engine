@@ -28,7 +28,7 @@ pub struct CameraUniform {
     pub shafts: glam::Vec4,
     pub fog_noise: glam::Vec4,
     pub fog_offsets: glam::Vec4,
-    pub noise_contrast: glam::Vec4,
+    pub fog_params: glam::Vec4,
     pub mist: glam::Vec4,
 }
 
@@ -52,7 +52,7 @@ impl CameraUniform {
             shafts: glam::Vec4::ZERO,
             fog_noise: glam::Vec4::ZERO,
             fog_offsets: glam::Vec4::ZERO,
-            noise_contrast: glam::Vec4::ONE,
+            fog_params: glam::Vec4::ZERO,
             mist: glam::Vec4::ZERO,
         }
     }
@@ -94,7 +94,12 @@ impl CameraUniform {
             fog.turbulence.clamp(0.0, 1.0),
         );
         self.fog_offsets = lights.fog_offsets;
-        self.noise_contrast.x = fog.noise_contrast.clamp(0.1, 6.0);
+        self.fog_params = glam::vec4(
+            fog.noise_contrast.clamp(0.1, 6.0),
+            fog.ambient_shadow_strength.clamp(0.0, 1.0),
+            0.0,
+            0.0,
+        );
         self.mist = glam::vec4(
             fog.mist_density.max(0.0),
             fog.mist_elevation,
@@ -103,6 +108,7 @@ impl CameraUniform {
         );
         let needs_volume = self.fog_color_density.w > 0.0
             && (self.shafts.truncate() != Vec3::ZERO
+                || self.fog_params.y > 0.0
                 || self.fog_noise.x > 0.0
                 || (has_points && self.mist.w > 0.0));
         if !needs_volume && self.mist.x == 0.0 {

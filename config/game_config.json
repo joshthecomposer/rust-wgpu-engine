@@ -31,6 +31,7 @@
   },
   "cell_size": 1.0,
   "day_fog": {
+    "ambient_shadow_strength": 0.55,
     "base_height": -7.767000198364258,
     "color": [
       0.5400000214576721,
@@ -75,6 +76,7 @@
     "intensity": 1.25
   },
   "fog": {
+    "ambient_shadow_strength": 0.35,
     "base_height": -6.796000003814697,
     "color": [
       0.0430000014603138,
