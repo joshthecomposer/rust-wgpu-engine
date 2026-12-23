@@ -97,7 +97,7 @@ impl Game {
         let rdr_ctx = RenderContext {
             device: &renderer.device,
             queue: &renderer.queue,
-            layout: &renderer.shared_layouts.texture,
+            layout: &renderer.shared_layouts.material,
         };
 
         let assets = WorldAssets::load(&rdr_ctx);
@@ -758,7 +758,7 @@ impl Game {
                     self.assets = WorldAssets::load(&RenderContext {
                         device: &self.renderer.device,
                         queue: &self.renderer.queue,
-                        layout: &self.renderer.shared_layouts.texture,
+                        layout: &self.renderer.shared_layouts.material,
                     });
                     self.reset_world();
                     self.enter_world();

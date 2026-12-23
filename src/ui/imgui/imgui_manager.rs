@@ -69,6 +69,7 @@ impl ImguiManager {
             renderer,
             entity_editor: EntityEditor {
                 fog_status: String::new(),
+                material_status: String::new(),
                 entity_type_index: 0,
                 weapon_type_index: 0,
                 hitbox_type_index: 0,

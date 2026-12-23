@@ -1,5 +1,7 @@
 MESH_NAME: Double Axe
 TEXTURE_DIFFUSE: low_poly_tex.png
+TEXTURE_METALLIC: resources/models/static/weapons/low_poly_metallic.png
+TEXTURE_ROUGHNESS: resources/models/static/weapons/low_poly_roughness.png
 VERTEX_COUNT: 168
 VERT:
 0.00000 0.95673 -0.02995

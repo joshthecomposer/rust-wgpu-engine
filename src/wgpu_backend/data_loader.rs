@@ -284,6 +284,18 @@ pub fn import_model_data(
 
     let mut model: Option<Model> = None;
     let mut texture: Option<Texture> = None;
+    let mut metallic = None;
+    let mut roughness = None;
+    // Same channel order as DirLightUniform.material.
+    let mut multipliers = Vec4::ONE;
+    let multiplier = |parts: &[&str]| {
+        parts.get(1).and_then(|s| s.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or_else(|| {
+                eprintln!("WARN: invalid {} in '{file_path}', using 1.0", parts[0]);
+                1.0
+            })
+    };
 
     let mut vertices = vec![];
     let mut indices = vec![];
@@ -292,6 +304,13 @@ pub fn import_model_data(
     println!("Directory of Model is: {}", &directory);
     println!("=============================================================");
 
+    let texture_path = |raw: &str| {
+        if raw.contains('/') || raw.contains('\\') {
+            raw.replace('\\', "/")
+        } else {
+            format!("{}/{}", directory.replace('\\', "/"), raw)
+        }
+    };
     let full_path = file_path;
 
     let mut texture_prof = TextureProfile::BroadDefault;
@@ -408,17 +427,14 @@ pub fn import_model_data(
                 dbg!(index_count);
                 assert!(index_count == indices.len() as u32);
             }
+            "MATERIAL_ROUGHNESS:" => multipliers.x = multiplier(&parts),
+            "MATERIAL_METALLIC:" => multipliers.y = multiplier(&parts),
+            "MATERIAL_SPECULAR:" => multipliers.z = multiplier(&parts),
+            "MATERIAL_SHARPNESS:" => multipliers.w = multiplier(&parts),
+            "TEXTURE_METALLIC:" => metallic = Some(texture_path(parts[1])),
+            "TEXTURE_ROUGHNESS:" => roughness = Some(texture_path(parts[1])),
             "TEXTURE_DIFFUSE:" => {
-                let raw = parts[1];
-                // If the texture path is just a filename (e.g. "diff.png"), resolve it relative
-                // to the model file directory. If it already contains separators, treat it as a
-                // path the asset loader can handle.
-                let path = if raw.contains('/') || raw.contains('\\') {
-                    raw.replace('\\', "/")
-                } else {
-                    format!("{}/{}", directory.replace('\\', "/"), raw)
-                };
-
+                let path = texture_path(parts[1]);
                 match try_load_binary(&path) {
                     Some(data) => {
                         texture = Some(Texture::from_bytes(rdr_ctx, &data, file_path));
@@ -463,23 +479,6 @@ pub fn import_model_data(
         Texture::from_solid_rgba8_srgb(rdr_ctx.device, rdr_ctx.queue, [255, 0, 255, 255], None)
     });
 
-    let bind_group = rdr_ctx
-        .device
-        .create_bind_group(&wgpu::BindGroupDescriptor {
-            layout: rdr_ctx.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&diffuse_texture.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&diffuse_texture.sampler),
-                },
-            ],
-            label: None,
-        });
-
     model = Some(Model {
         vertex_buffer,
         index_buffer,
@@ -489,10 +488,13 @@ pub fn import_model_data(
 
         num_elements: indices.len() as u32,
 
-        material: Material {
-            diffuse_texture: diffuse_texture,
-            bind_group,
-        },
+        material: Material::new(
+            rdr_ctx,
+            diffuse_texture,
+            metallic.as_deref(),
+            roughness.as_deref(),
+            multipliers,
+        ),
         directory: directory.to_string(),
         full_path: full_path.to_string(),
     });

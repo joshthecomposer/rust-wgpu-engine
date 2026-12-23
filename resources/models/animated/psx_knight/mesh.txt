@@ -70017,6 +70017,8 @@ TIMESTAMP: 0.87500
 MESH_DATA ##############################
 TEXTURE_PROFILE: DecalCrisp
 TEXTURE_DIFFUSE: psx_knight.png
+TEXTURE_METALLIC: PSX_Knight_Metallic.png
+TEXTURE_ROUGHNESS: PSX_Knight_Roughness.png
 MESH_NAME: psx_knight
 VERTEX_COUNT: 2542
 VERT:

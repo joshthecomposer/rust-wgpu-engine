@@ -119,34 +119,20 @@ fn fs_depth(in: VertexOutput) {
 	}
 }
 
-fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
-	let light_color = dir_light.diffuse;
-	let view_position = dir_light.view_pos;
-	
-	let view_dist = length(view_position - in.clip_position);
-	let lod = clamp((view_dist - 5.0) / 5.0, 0.0, 30.0);
-	let tex_sample = textureSampleLevel(t_diffuse, s_diffuse, in.uv, lod);
-	
+fn shade_model(in: VertexOutput) -> vec4<f32> {
+	let tex_sample = textureSampleLevel(t_diffuse, s_diffuse, in.uv, 0.0);
 	if (tex_sample.a < 0.5) {
 		discard;
 	}
 
-	let light_dir = normalize(dir_light.direction.xyz);
 	let norm = normalize(in.normal.xyz);
-
-	let dot_light_normal = dot(light_dir, norm);
-	let diff = max(dot_light_normal, 0.0);
-	let diffuse = diff * light_color;
-
-	let s = shadow_calculation(in.frag_pos_light_space, dot_light_normal);
-
+	let s = shadow_calculation(in.frag_pos_light_space, dot(normalize(dir_light.direction.xyz), norm));
 	let visibility = ambient_visibility(in.clip_position, norm);
-	let local_light = point_irradiance(in.world_position.xyz, norm);
-	let light = ambient_light(norm) * visibility + s * diffuse.rgb + local_light;
+	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s);
 	// Use bright parts of the diffuse map as the emission mask. Emission
 	// bypasses shadows and AO but still feeds fog and HDR bloom.
 	let emission = in.emissive_strength * tex_sample.rgb * tex_sample.rgb;
-	return vec4<f32>(light * tex_sample.rgb + emission, tex_sample.a);
+	return vec4<f32>(lit + emission, tex_sample.a);
 
 }
 
@@ -165,7 +151,7 @@ fn extract_bright(color: vec3<f32>, threshold: f32, knee: f32) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
-	let lit = calculate_directional_light(in);
+	let lit = shade_model(in);
 
 	var out: FragmentOut;
 

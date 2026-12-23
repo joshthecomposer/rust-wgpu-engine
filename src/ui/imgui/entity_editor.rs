@@ -15,6 +15,7 @@ use crate::{
 
 pub struct EntityEditor {
     pub fog_status: String,
+    pub material_status: String,
     pub entity_type_index: usize,
     pub weapon_type_index: usize,
     pub faction_index: usize,
@@ -30,6 +31,38 @@ pub struct EntityEditor {
 }
 
 impl EntityEditor {
+    fn draw_material_lighting(&mut self, ui: &Ui, lights: &mut Lights, config_path: &str) {
+        if !ui.collapsing_header("Material lighting", imgui::TreeNodeFlags::DEFAULT_OPEN) {
+            return;
+        }
+        ui.text_wrapped("All mapped models, day and night. Higher sharpness narrows highlights.");
+        let material = &mut lights.material;
+        let mut changed = ui.slider("Roughness", 0.0, 5.0, &mut material.roughness);
+        changed |= ui.slider("Metallic", 0.0, 10.0, &mut material.metallic);
+        changed |= ui.slider("Specular intensity", 0.0, 50.0, &mut material.specular);
+        changed |= ui.slider("Specular sharpness", 1.0, 512.0, &mut material.sharpness);
+        if ui.button("Reset material lighting") {
+            *material = Default::default();
+            changed = true;
+        }
+        if changed {
+            self.material_status = "Unsaved material changes".into();
+        }
+        ui.same_line();
+        if ui.button("Save material lighting") {
+            self.material_status = match crate::config::game_config::GameConfig::save_material_lighting(
+                config_path,
+                *material,
+            ) {
+                Ok(()) => "Saved material lighting".into(),
+                Err(err) => format!("Could not save material lighting. {err}"),
+            };
+        }
+        if !self.material_status.is_empty() {
+            ui.text_wrapped(&self.material_status);
+        }
+    }
+
     fn draw_fog(&mut self, ui: &Ui, lights: &mut Lights, config_path: &str) {
         if !ui.collapsing_header("Fog", imgui::TreeNodeFlags::DEFAULT_OPEN) {
             return;
@@ -155,6 +188,7 @@ impl EntityEditor {
                 }
                 ui.separator();
 
+                self.draw_material_lighting(ui, lm, config_path);
                 self.draw_fog(ui, lm, config_path);
                 ui.separator();
                 ui.slider("Dir Light X", -1.0, 1.0, &mut lm.dir_light.direction.x);

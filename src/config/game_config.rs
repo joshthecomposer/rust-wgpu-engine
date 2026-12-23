@@ -22,6 +22,28 @@ impl Default for AmbientOcclusionConfig {
     }
 }
 
+/// Global controls for texture-driven model highlights.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct MaterialLighting {
+    pub roughness: f32,
+    pub metallic: f32,
+    pub specular: f32,
+    /// Blinn-Phong exponent at zero roughness.
+    pub sharpness: f32,
+}
+
+impl Default for MaterialLighting {
+    fn default() -> Self {
+        Self {
+            roughness: 1.0,
+            metallic: 1.0,
+            specular: 17.0,
+            sharpness: 100.0,
+        }
+    }
+}
+
 /// Sky appearance only. Halo width is measured in disk radii.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(default)]
@@ -105,6 +127,20 @@ impl FogConfig {
 
     #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
     pub fn save_presets(path: &str, night: Self, day: Self) -> std::io::Result<()> {
+        GameConfig::save_fields(path, &[
+            ("fog", serde_json::to_value(night)?),
+            ("day_fog", serde_json::to_value(day)?),
+        ])
+    }
+}
+
+#[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+impl GameConfig {
+    pub fn save_material_lighting(path: &str, material: MaterialLighting) -> std::io::Result<()> {
+        Self::save_fields(path, &[("material_lighting", serde_json::to_value(material)?)])
+    }
+
+    fn save_fields(path: &str, fields: &[(&str, serde_json::Value)]) -> std::io::Result<()> {
         use std::{fs, io, path::Path};
 
         // Merge into the latest file so other settings edited on disk survive.
@@ -112,8 +148,9 @@ impl FogConfig {
         let settings = data.as_object_mut().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "Expected a game config object")
         })?;
-        settings.insert("fog".into(), serde_json::to_value(night)?);
-        settings.insert("day_fog".into(), serde_json::to_value(day)?);
+        for (key, value) in fields {
+            settings.insert((*key).into(), value.clone());
+        }
         let json = serde_json::to_string_pretty(&data)? + "\n";
         serde_json::from_str::<GameConfig>(&json)?;
 
@@ -226,6 +263,8 @@ pub struct GameConfig {
     #[serde(default)]
     pub ambient_occlusion: AmbientOcclusionConfig,
     #[serde(default)]
+    pub material_lighting: MaterialLighting,
+    #[serde(default)]
     pub directional_light: DirectionalLightConfig,
     #[serde(default)]
     pub moon: SkyDiskConfig,
@@ -261,6 +300,7 @@ impl Default for GameConfig {
             physics: PhysicsConfig::default(),
             ambient: AmbientConfig::default(),
             ambient_occlusion: AmbientOcclusionConfig::default(),
+            material_lighting: MaterialLighting::default(),
             directional_light: DirectionalLightConfig::default(),
             moon: SkyDiskConfig::default(),
             fog: FogConfig::default(),

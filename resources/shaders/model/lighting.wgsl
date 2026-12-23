@@ -11,28 +11,64 @@ struct DirLightUniform {
     ambient_ground: vec4<f32>,
     diffuse: vec4<f32>,
     specular: vec4<f32>,
+    material: vec4<f32>, // roughness, metallic, specular multipliers, sharpness
     ibl_params: vec4<f32>, // blend, intensity, padding
     diffuse_sh: array<vec4<f32>, 9>,
     point_count: vec4<u32>,
     points: array<PointLightUniform, 16>,
 }
 
-fn point_irradiance(world_position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    var total = vec3<f32>(0.0);
+@group(0) @binding(2)
+var t_surface: texture_2d<f32>;
+@group(0) @binding(3)
+var<uniform> material_scale: vec4<f32>; // Same order as DirLightUniform.material
+
+// Blinn-Phong highlights over the existing diffuse lighting. A fully rough
+// surface skips the highlight calculation, including the fallback material.
+fn highlight(normal: vec3<f32>, view: vec3<f32>, light: vec3<f32>, gloss: f32) -> f32 {
+    if (gloss <= 0.0) {
+        return 0.0;
+    }
+    let h = light + view;
+    let nh = clamp(dot(normal, h) * inverseSqrt(max(dot(h, h), 1e-6)), 0.0, 1.0);
+    // Roughness scales the exponent down to one sixteenth of the selected sharpness.
+    let exponent = dir_light.material.w * material_scale.w * mix(1.0 / 16.0, 1.0, gloss * gloss);
+    return pow(nh, max(1.0, exponent));
+}
+
+fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<f32>,
+                 visibility: f32, shadow_factor: f32) -> vec3<f32> {
+    let surface = textureSampleLevel(t_surface, s_diffuse, uv, 0.0).rg;
+    // Preserve the matte fallback (nonmetal, fully rough) at every slider setting.
+    let matte = surface.r == 0.0 && surface.g == 1.0;
+    let settings = dir_light.material.xyz * material_scale.xyz;
+    let roughness = min(surface.g * settings.x, 1.0);
+    let metallic = min(surface.r * settings.y, 1.0);
+    let gloss = select(1.0 - roughness, 0.0, matte || settings.z == 0.0);
+    let reflectance = mix(vec3<f32>(0.04), base, metallic) * gloss * settings.z;
+    let view = normalize(camera.eye_start.xyz - world);
+    let sun = normalize(dir_light.direction.xyz);
+    let direct = dir_light.diffuse.rgb * max(dot(normal, sun), 0.0) * shadow_factor;
+    var specular = direct * dir_light.specular.rgb * highlight(normal, view, sun, gloss);
+    var local = vec3<f32>(0.0);
     for (var i = 0u; i < dir_light.point_count.x; i++) {
         let light = dir_light.points[i];
-        let delta = light.position_inv_radius_sq.xyz - world_position;
+        let delta = light.position_inv_radius_sq.xyz - world;
         let dist_sq = dot(delta, delta);
         let range_sq = dist_sq * light.position_inv_radius_sq.w;
         if (range_sq >= 1.0) {
             continue;
         }
-        let cosine = max(dot(normal, delta), 0.0) * inverseSqrt(max(dist_sq, 1e-6));
+        let direction = delta * inverseSqrt(max(dist_sq, 1e-6));
+        let cosine = max(dot(normal, direction), 0.0);
         // Soften the core and fade smoothly to zero at the edge of the light.
         let fade = 1.0 - range_sq * range_sq;
-        total += light.radiance.rgb * (cosine * fade * fade / (1.0 + dist_sq));
+        let irradiance = light.radiance.rgb * (cosine * fade * fade / (1.0 + dist_sq));
+        local += irradiance;
+        specular += irradiance * highlight(normal, view, direction, gloss);
     }
-    return total;
+    let diffuse = ambient_light(normal) * visibility + direct + local;
+    return diffuse * base + specular * reflectance;
 }
 
 fn ambient_visibility(position: vec4<f32>, normal: vec3<f32>) -> f32 {

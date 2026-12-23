@@ -187,7 +187,7 @@ pub fn build(
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Animated Model Pipeline Layout"),
         bind_group_layouts: &[
-            Some(&shared.texture),
+            Some(&shared.material),
             Some(&shared.camera),
             Some(&bones_layout),
             Some(&shared.dir_light),
@@ -198,7 +198,7 @@ pub fn build(
     // Omit the lighting group while writing its depth texture.
     let depth_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Animated AO depth layout"),
-        bind_group_layouts: &[Some(&shared.texture), Some(&shared.camera), Some(&bones_layout)],
+        bind_group_layouts: &[Some(&shared.material), Some(&shared.camera), Some(&bones_layout)],
         immediate_size: 0,
     });
     let ao_depth_pipeline = super::create_depth_only_pipeline(

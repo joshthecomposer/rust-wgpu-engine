@@ -4,6 +4,7 @@ use crate::{camera::CameraUniform, lights::DirLightUniform};
 
 pub struct SharedLayouts {
     pub texture: wgpu::BindGroupLayout,
+    pub material: wgpu::BindGroupLayout,
     pub camera: wgpu::BindGroupLayout,
     /// Directional light + shadow map sampling (keeps animated lit pass within 4 bind groups).
     pub dir_light: wgpu::BindGroupLayout,
@@ -20,23 +21,40 @@ pub struct DirLightBinding {
 }
 
 pub fn build_layouts(device: &wgpu::Device) -> SharedLayouts {
+    let sampled = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        },
+        count: None,
+    };
+    let sampler = wgpu::BindGroupLayoutEntry {
+        binding: 1,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    };
     let texture = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("Texture_bind_group_layout"),
+        entries: &[sampled(0), sampler],
+    });
+    let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("Model material"),
         entries: &[
+            sampled(0),
+            sampler,
+            sampled(2),
             wgpu::BindGroupLayoutEntry {
-                binding: 0,
+                binding: 3,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(16),
                 },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
         ],
@@ -126,6 +144,7 @@ pub fn build_layouts(device: &wgpu::Device) -> SharedLayouts {
 
     SharedLayouts {
         texture,
+        material,
         camera,
         dir_light,
         light_space,

@@ -178,6 +178,7 @@ impl World {
         lights.dir_light.view_pos = source.direction * lights.dir_light.distance;
         lights.dir_light.diffuse = source.color.max(glam::Vec3::ZERO) * source.intensity.max(0.0);
         lights.dir_light.ambient = config.ambient;
+        lights.material = config.material_lighting;
         lights.night_fog = config.fog;
         lights.day_fog = config.day_fog;
         lights.disk = config.moon;

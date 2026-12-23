@@ -3,7 +3,7 @@
 use glam::{vec3, Vec3};
 
 use crate::{
-    config::game_config::{AmbientConfig, FogConfig, SkyDiskConfig},
+    config::game_config::{AmbientConfig, FogConfig, MaterialLighting, SkyDiskConfig},
     util::constants::WHITE,
 };
 
@@ -116,6 +116,7 @@ impl AlternateLighting {
 
 pub struct Lights {
     pub dir_light: DirLight,
+    pub material: MaterialLighting,
     pub night_fog: FogConfig,
     pub day_fog: FogConfig,
     pub disk: SkyDiskConfig,
@@ -135,6 +136,7 @@ impl Lights {
     pub fn new() -> Self {
         Self {
             dir_light: DirLight::default_white(),
+            material: MaterialLighting::default(),
             night_fog: FogConfig::default(),
             day_fog: FogConfig::daylight(),
             disk: Default::default(),
@@ -168,6 +170,7 @@ impl Lights {
     pub fn update_uniforms(&mut self) {
         self.dir_light_uniform.direction = self.dir_light.unit_direction().extend(1.0);
         self.dir_light_uniform.view_pos = self.dir_light.view_pos.extend(1.0);
+        self.dir_light_uniform.material = self.material.as_uniform();
         let ambient = self.dir_light.ambient;
         self.dir_light_uniform.ambient_sky = ambient.sky.extend(0.0);
         self.dir_light_uniform.ambient_horizon = ambient.horizon.extend(0.0);
@@ -193,10 +196,22 @@ pub struct DirLightUniform {
     ambient_ground: glam::Vec4,
     diffuse: glam::Vec4,
     specular: glam::Vec4,
+    material: glam::Vec4,
     ibl_params: glam::Vec4,
     pub diffuse_sh: [glam::Vec4; 9],
     point_count: [u32; 4],
     points: [PointLightUniform; MAX_POINT_LIGHTS],
+}
+
+impl MaterialLighting {
+    fn as_uniform(&self) -> glam::Vec4 {
+        glam::vec4(
+            self.roughness.max(0.0),
+            self.metallic.max(0.0),
+            self.specular.max(0.0),
+            self.sharpness.clamp(1.0, 512.0),
+        )
+    }
 }
 
 impl DirLightUniform {
@@ -209,6 +224,7 @@ impl DirLightUniform {
             ambient_ground: glam::Vec4::ZERO,
             diffuse: glam::Vec4::ZERO,
             specular: glam::Vec4::ZERO,
+            material: MaterialLighting::default().as_uniform(),
             ibl_params: glam::Vec4::ZERO,
             diffuse_sh: [glam::Vec4::ZERO; 9],
             point_count: [0; 4],

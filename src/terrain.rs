@@ -197,23 +197,6 @@ impl Terrain {
 
         let texture = Texture::from_bytes(&rdr_ctx, &data, "terrain");
 
-        let diffuse_bind_group = rdr_ctx
-            .device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                layout: &rdr_ctx.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&texture.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&texture.sampler),
-                    },
-                ],
-                label: Some("diffuse_bind_group"),
-            });
-
         Model {
             vertex_buffer,
             index_buffer,
@@ -224,10 +207,7 @@ impl Terrain {
             num_elements: self.indices.len() as u32,
             directory: directory.clone(),
             full_path: directory.clone(),
-            material: Material {
-                diffuse_texture: texture,
-                bind_group: diffuse_bind_group,
-            },
+            material: Material::new(rdr_ctx, texture, None, None, glam::Vec4::ONE),
         }
     }
 

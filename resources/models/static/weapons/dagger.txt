@@ -1,4 +1,6 @@
 TEXTURE_DIFFUSE: low_poly_tex.png
+TEXTURE_METALLIC: resources/models/static/weapons/low_poly_metallic.png
+TEXTURE_ROUGHNESS: resources/models/static/weapons/low_poly_roughness.png
 VERTEX_COUNT: 388
 VERT:
 -0.00003 0.14736 -0.03373
