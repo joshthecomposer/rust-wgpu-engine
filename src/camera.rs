@@ -14,6 +14,14 @@ pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
     pub inv_proj: [[f32; 4]; 4],
     pub light_view_proj: [[f32; 4]; 4],
+    pub eye_start: glam::Vec4,
+    pub fog_color_density: glam::Vec4,
+    pub fog_height: glam::Vec4,
+    pub light_direction_power: glam::Vec4,
+    pub scattering: glam::Vec4,
+    pub disk_color_radius: glam::Vec4,
+    pub disk_params: glam::Vec4,
+    pub ao_params: glam::Vec4,
 }
 
 impl CameraUniform {
@@ -22,25 +30,41 @@ impl CameraUniform {
             view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
             inv_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
             light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            eye_start: glam::Vec4::ZERO,
+            fog_color_density: glam::Vec4::ZERO,
+            fog_height: glam::Vec4::ZERO,
+            light_direction_power: glam::Vec4::ZERO,
+            scattering: glam::Vec4::ZERO,
+            disk_color_radius: glam::Vec4::ZERO,
+            disk_params: glam::Vec4::ZERO,
+            ao_params: glam::Vec4::ZERO,
         }
     }
-}
 
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct SkyCameraUniform {
-    pub view_rot: [[f32; 4]; 4],
-    pub proj: [[f32; 4]; 4],
-}
-impl SkyCameraUniform {
-    pub fn from_camera(camera: &Camera) -> Self {
-        // strip translation from view so the box stays at the origin in view space.
-        let mut view_rot = camera.view;
-        view_rot.w_axis = glam::Vec4::new(0.0, 0.0, 0.0, 1.0);
-        Self {
-            view_rot: view_rot.to_cols_array_2d(),
-            proj: camera.projection.to_cols_array_2d(),
-        }
+    pub fn set_atmosphere(&mut self, eye: Vec3, far: f32, lights: &crate::lights::Lights) {
+        let fog = if lights.is_day() {
+            lights.day_fog
+        } else {
+            lights.night_fog
+        };
+        let light = &lights.dir_light;
+        self.eye_start = eye.extend(fog.start_distance.max(0.0));
+        self.fog_color_density = fog.color.extend(fog.density.max(0.0));
+        self.fog_height = glam::vec4(fog.base_height, fog.height_falloff.max(0.0), far, 0.0);
+        self.light_direction_power = light.unit_direction().extend(fog.scattering_power.max(0.01));
+        self.scattering = (light.diffuse * fog.scattering_strength.max(0.0)).extend(0.0);
+
+        let disk = lights.disk;
+        // Chord length between unit rays at the center and edge of the disk.
+        let diameter = disk.diameter_degrees.clamp(0.0, 180.0).to_radians();
+        let radius = 2.0 * (diameter * 0.25).sin();
+        self.disk_color_radius = disk.color.max(Vec3::ZERO).extend(radius);
+        self.disk_params = glam::vec4(
+            disk.brightness.max(0.0),
+            disk.halo_strength.max(0.0),
+            disk.halo_width.max(0.001),
+            disk.bloom_strength.max(0.0),
+        );
     }
 }
 

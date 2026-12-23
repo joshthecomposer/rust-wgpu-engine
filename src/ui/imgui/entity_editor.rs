@@ -14,6 +14,7 @@ use crate::{
 };
 
 pub struct EntityEditor {
+    pub fog_status: String,
     pub entity_type_index: usize,
     pub weapon_type_index: usize,
     pub faction_index: usize,
@@ -29,6 +30,47 @@ pub struct EntityEditor {
 }
 
 impl EntityEditor {
+    fn draw_fog(&mut self, ui: &Ui, lights: &mut Lights, config_path: &str) {
+        if !ui.collapsing_header("Fog", imgui::TreeNodeFlags::DEFAULT_OPEN) {
+            return;
+        }
+        let (name, fog) = if lights.is_day() {
+            ("Day", &mut lights.day_fog)
+        } else {
+            ("Night", &mut lights.night_fog)
+        };
+        ui.text(format!("Editing {name} fog"));
+        let mut color = fog.color.to_array();
+        let mut changed = ui.color_edit3("Fog color", &mut color);
+        if changed {
+            fog.color = Vec3::from_array(color);
+        }
+        changed |= ui.slider_config("Density", 0.0, 0.15)
+            .display_format("%.4f")
+            .build(&mut fog.density);
+        changed |= ui.slider("Base height", -20.0, 30.0, &mut fog.base_height);
+        changed |= ui.slider("Height falloff", 0.0, 1.0, &mut fog.height_falloff);
+        changed |= ui.slider("Start distance", 0.0, 100.0, &mut fog.start_distance);
+        changed |= ui.slider("Scattering strength", 0.0, 3.0, &mut fog.scattering_strength);
+        changed |= ui.slider("Scattering power", 0.1, 100.0, &mut fog.scattering_power);
+        if changed {
+            self.fog_status = "Unsaved fog changes".into();
+        }
+        if ui.button("Save day and night fog") {
+            self.fog_status = match crate::config::game_config::FogConfig::save_presets(
+                config_path,
+                lights.night_fog,
+                lights.day_fog,
+            ) {
+                Ok(()) => "Saved both fog presets".into(),
+                Err(err) => format!("Could not save fog settings. {err}"),
+            };
+        }
+        if !self.fog_status.is_empty() {
+            ui.text_wrapped(&self.fog_status);
+        }
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut Ui,
@@ -36,6 +78,8 @@ impl EntityEditor {
         assets: &crate::world::WorldAssets,
         ps: &mut PhysicsState,
         lm: &mut Lights,
+        ao: &mut crate::config::game_config::AmbientOcclusionConfig,
+        config_path: &str,
         sm: &mut SoundManager,
         input: &mut InputState,
         size: &[f32; 2],
@@ -92,6 +136,27 @@ impl EntityEditor {
                 ui.text("Controls for Various Lights");
                 ui.separator();
 
+                ui.text("Lighting");
+                ui.same_line();
+                if ui.radio_button_bool("Night", !lm.is_day()) {
+                    lm.set_daylight(false);
+                }
+                ui.same_line();
+                if ui.radio_button_bool("Day", lm.is_day()) {
+                    lm.set_daylight(true);
+                }
+
+                let toggled = ui.checkbox("Ambient occlusion", &mut ao.enabled);
+                if toggled && ao.enabled && ao.strength <= 0.0 {
+                    ao.strength = 1.0;
+                }
+                if ui.slider("AO intensity", 0.0, 4.0, &mut ao.strength) {
+                    ao.enabled = ao.strength > 0.0;
+                }
+                ui.separator();
+
+                self.draw_fog(ui, lm, config_path);
+                ui.separator();
                 ui.slider("Dir Light X", -1.0, 1.0, &mut lm.dir_light.direction.x);
                 ui.slider("Dir Light Y", -1.0, 1.0, &mut lm.dir_light.direction.y);
                 ui.slider("Dir Light Z", -1.0, 1.0, &mut lm.dir_light.direction.z);
@@ -108,6 +173,7 @@ impl EntityEditor {
                 {}
 
                 lm.dir_light.view_pos = lm.dir_light.direction * lm.dir_light.distance;
+                lm.update_uniforms();
 
                 // ===================== Sound =====================
                 ui.separator();

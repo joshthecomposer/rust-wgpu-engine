@@ -157,11 +157,24 @@ pub struct World {
 }
 
 impl World {
-    pub fn new(assets: &WorldAssets, physics: &mut PhysicsState) -> Self {
+    pub fn new(
+        assets: &WorldAssets,
+        physics: &mut PhysicsState,
+        config: &crate::config::game_config::GameConfig,
+    ) -> Self {
         let mut ecs = EntityManager::new(10_000, assets);
         ecs.populate_entity_data(physics, assets);
         let camera = Camera::new();
-        let lights = Lights::new(50);
+        let mut lights = Lights::new();
+        let source = config.directional_light;
+        lights.dir_light.direction = source.direction;
+        lights.dir_light.view_pos = source.direction * lights.dir_light.distance;
+        lights.dir_light.diffuse = source.color.max(glam::Vec3::ZERO) * source.intensity.max(0.0);
+        lights.dir_light.ambient = config.ambient;
+        lights.night_fog = config.fog;
+        lights.day_fog = config.day_fog;
+        lights.disk = config.moon;
+        lights.update_uniforms();
         let particles = ParticleSystem::new("config/emitter_data.json");
         let spawn_manager = SpawnManager::new("config/round_data.json");
 

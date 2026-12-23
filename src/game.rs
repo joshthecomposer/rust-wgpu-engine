@@ -92,6 +92,7 @@ impl Game {
             Renderer::new(window, CameraUniform::new(), DirLightUniform::new()).await;
         renderer.render_gizmos = config.render_gizmos;
         renderer.bloom_config = config.bloom;
+        renderer.ao_config = config.ambient_occlusion;
 
         let rdr_ctx = RenderContext {
             device: &renderer.device,
@@ -100,7 +101,7 @@ impl Game {
         };
 
         let assets = WorldAssets::load(&rdr_ctx);
-        let world = World::new(&assets, &mut physics);
+        let world = World::new(&assets, &mut physics, &config);
 
         let sound_config = SoundConfig::load_or_create_default("config/sound_config.json");
 
@@ -663,7 +664,8 @@ impl Game {
 
     fn reset_world(&mut self) {
         let mut physics = PhysicsState::new();
-        let world = World::new(&self.assets, &mut physics);
+        let mut world = World::new(&self.assets, &mut physics, &self.config);
+        world.lights.set_daylight(self.world.lights.is_day());
         self.sound.stop_world_sounds();
         self.world = world;
         self.physics = physics;
@@ -686,7 +688,7 @@ impl Game {
             &self.physics,
             self.time.dt,
         );
-        self.world.lights.update(&self.time.dt);
+        self.world.lights.update_uniforms();
         self.world.particles.update(
             self.time.dt,
             &mut self.command_buffer,
@@ -848,6 +850,8 @@ impl Game {
                 self.platform.fb_height as f32,
                 self.time.dt,
                 &mut self.world.lights,
+                &mut self.renderer.ao_config,
+                &self.config_path,
                 &mut self.sound,
                 &self.world.camera,
                 &mut self.world.ecs,
@@ -863,6 +867,9 @@ impl Game {
             None
         };
 
+        // Keep live edits across world resets, even before an explicit save.
+        self.config.fog = self.world.lights.night_fog;
+        self.config.day_fog = self.world.lights.day_fog;
         let custom_ui = &self.custom_ui_renderer;
 
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]

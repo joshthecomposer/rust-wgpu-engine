@@ -68,6 +68,7 @@ impl ImguiManager {
             imgui,
             renderer,
             entity_editor: EntityEditor {
+                fog_status: String::new(),
                 entity_type_index: 0,
                 weapon_type_index: 0,
                 hitbox_type_index: 0,
@@ -193,6 +194,8 @@ impl ImguiManager {
         height: f32,
         delta: f32,
         lm: &mut Lights,
+        ao: &mut crate::config::game_config::AmbientOcclusionConfig,
+        config_path: &str,
         sm: &mut SoundManager,
         camera: &Camera,
         em: &mut EntityManager,
@@ -216,7 +219,7 @@ impl ImguiManager {
             // BUILD WINDOWS
             if camera.move_state == CameraState::Locked {
                 self.entity_editor
-                    .draw(ui, em, assets, ps, lm, sm, input, &[width, height]);
+                    .draw(ui, em, assets, ps, lm, ao, config_path, sm, input, &[width, height]);
                 self.particle_editor.draw(
                     ui,
                     em,

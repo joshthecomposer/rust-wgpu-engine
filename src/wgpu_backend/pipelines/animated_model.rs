@@ -24,6 +24,7 @@ pub struct AnimatedBatch<'a> {
 
 pub struct AnimatedModelResources {
     pub pipeline: wgpu::RenderPipeline,
+    pub ao_depth_pipeline: wgpu::RenderPipeline,
     pub instance_buffer: wgpu::Buffer,
     pub bones_layout: wgpu::BindGroupLayout,
     pub bones_buffer: wgpu::Buffer,
@@ -174,6 +175,7 @@ pub fn build(
 
     let shader_wgsl: &str = concat!(
         include_str!("../../../resources/shaders/fog.wgsl"),
+        include_str!("../../../resources/shaders/model/lighting.wgsl"),
         include_str!("../../../resources/shaders/model/animated_model.wgsl"),
     );
 
@@ -192,6 +194,23 @@ pub fn build(
         ],
         immediate_size: 0,
     });
+
+    // Omit the lighting group while writing its depth texture.
+    let depth_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Animated AO depth layout"),
+        bind_group_layouts: &[Some(&shared.texture), Some(&shared.camera), Some(&bones_layout)],
+        immediate_size: 0,
+    });
+    let ao_depth_pipeline = super::create_depth_only_pipeline(
+        device,
+        &depth_layout,
+        depth_format,
+        &[Vertex::desc(), InstanceUniform::desc()],
+        shader.clone(),
+        Some("Animated AO depth"),
+        Some(wgpu::Face::Back),
+        Some("fs_depth"),
+    );
 
     let scene_targets = shared::scene_color_targets(scene_format, bright_format);
 
@@ -217,6 +236,7 @@ pub fn build(
 
     AnimatedModelResources {
         pipeline,
+        ao_depth_pipeline,
         instance_buffer,
         bones_layout,
         bones_buffer,

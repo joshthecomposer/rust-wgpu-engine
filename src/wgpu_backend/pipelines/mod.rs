@@ -116,6 +116,7 @@ pub fn create_depth_only_pipeline(
     shader: wgpu::ShaderModuleDescriptor,
     label: Option<&str>,
     cull_mode: Option<wgpu::Face>,
+    fragment_entry: Option<&str>,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(shader);
 
@@ -128,7 +129,12 @@ pub fn create_depth_only_pipeline(
             buffers: vertex_layouts,
             compilation_options: Default::default(),
         },
-        fragment: None,
+        fragment: fragment_entry.map(|entry| wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some(entry),
+            targets: &[],
+            compilation_options: Default::default(),
+        }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             strip_index_format: None,

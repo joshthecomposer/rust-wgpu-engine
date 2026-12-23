@@ -1554,6 +1554,11 @@
         1.0
       ],
       "mesh_path": "resources/models/static/FireStaff/mesh.txt",
+      "projectile_light": {
+        "color": [1.0, 0.24, 0.035],
+        "intensity": 200.0,
+        "radius": 12.0
+      },
       "bone_path": null,
       "animation_properties": null,
       "item_bones": null,

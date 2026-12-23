@@ -3,10 +3,6 @@ var t_diffuse: texture_2d<f32>;
 @group(0) @binding(1)
 var s_diffuse: sampler;
 
-struct CameraUniform {
-	view_proj: mat4x4<f32>,
-	inv_proj:  mat4x4<f32>,
-}
 @group(1) @binding(0)
 var<uniform> camera: CameraUniform;
 
@@ -26,6 +22,7 @@ struct InstanceInput {
 }
 
 struct VertexOutput {
+	@location(4) world_position: vec3<f32>,
 	@builtin(position) clip_position: vec4<f32>,
 	@location(0) uv:                              vec2<f32>,
 	@location(1) color:                           vec4<f32>,
@@ -47,7 +44,9 @@ fn vs_main(v: VertexInput, i: InstanceInput) -> VertexOutput {
 	let model_matrix = mat4x4<f32>(i.mm0, i.mm1, i.mm2, i.mm3);
 
 	var out: VertexOutput;
-	out.clip_position = camera.view_proj * model_matrix * vec4<f32>(v.position, 1.0);
+	let world = model_matrix * vec4<f32>(v.position, 1.0);
+	out.world_position = world.xyz;
+	out.clip_position = camera.view_proj * world;
 	out.uv    = v.uv;
 	out.color = i.color;
 	out.alpha = i.alpha;
@@ -94,11 +93,11 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
 	let lit = vec4<f32>(in.color.rgb, out_a);
 
 	var out: FragmentOut;
-	let fog = fog_factor(in.clip_position);
+	let fog = world_fog(in.world_position);
 	out.color = apply_fog(lit, fog);
 
 	if (has_bloom) {
-		out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * lit.a * (1.0 - fog), lit.a);
+		out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * lit.a * fog.transmittance, lit.a);
 	} else {
 		out.bright = vec4<f32>(0.0, 0.0, 0.0, 0.0);
 	}

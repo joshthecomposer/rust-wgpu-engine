@@ -1,6 +1,3 @@
-struct CameraUniform {
-	view_proj: mat4x4<f32>,
-}
 @group(0) @binding(0)
 var<uniform> camera: CameraUniform;
 
@@ -20,6 +17,7 @@ struct InstanceInput {
 }
 
 struct VertexOutput {
+	@location(0) world_position: vec3<f32>,
 	@builtin(position) clip_position: vec4<f32>,
 }
 
@@ -33,7 +31,9 @@ fn vs_main(model: VertexInput, instance: InstanceInput) -> VertexOutput {
 	);
 
 	var out: VertexOutput;
-	out.clip_position = camera.view_proj * model_matrix * vec4<f32>(model.position, 1.0);
+	let world = model_matrix * vec4<f32>(model.position, 1.0);
+	out.world_position = world.xyz;
+	out.clip_position = camera.view_proj * world;
 	return out;
 }
 
@@ -45,7 +45,7 @@ struct FragmentOut {
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
 	var out: FragmentOut;
-	out.color = apply_fog(vec4<f32>(1.0, 0.0, 0.0, 1.0), fog_factor(in.clip_position));
+	out.color = apply_fog(vec4<f32>(1.0, 0.0, 0.0, 1.0), world_fog(in.world_position));
 	out.bright = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 	return out;
 }

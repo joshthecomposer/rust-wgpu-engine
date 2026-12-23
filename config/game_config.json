@@ -1,40 +1,116 @@
 {
-  "game_title": "Spaghetti Engine",
-  "cell_size": 1.0,
-  "win_width": 1920.0,
-  "win_height": 1080.0,
-  "window_mode": "Windowed",
-  "grid_height": 100,
-  "grid_width": 100,
-  "vsync": true,
-  "debug_mode": true,
-  "fps_counter": true,
-  "render_gizmos": false,
-  "shadow_debug": false,
-  "physics": {
-    "*comment*": {
-      "max_climb_angle": "Steepest slope characters can run up, in degrees from level (0 to 90). Lower values block gentler hills.",
-      "ground_snap_distance": "Maximum gap in meters that a grounded character follows downward. Larger values follow deeper dips.",
-      "ground_adhesion_strength": "Fraction of excess upward speed removed per physics tick, from 0 to 1. Higher values reduce bouncing.",
-      "ground_normal_y": "Minimum absolute vertical surface normal for normal grip, from 0 to 1. At 0.9, slopes steeper than about 26 degrees use steep_surface_friction.",
-      "steep_surface_friction": "Friction coefficient on steep mesh contacts. Lower values help characters slide past rock edges.",
-      "corpse_lifetime_seconds": "Seconds before a ragdoll despawns. Set to 0 to disable ragdolls and despawn on death."
-    },
-    "max_climb_angle": 45.0,
-    "ground_snap_distance": 0.15,
-    "ground_adhesion_strength": 0.65,
-    "ground_normal_y": 0.9,
-    "steep_surface_friction": 0.1,
-    "corpse_lifetime_seconds": 0.0
+  "ambient": {
+    "ground": [
+      0.085,
+      0.065,
+      0.05
+    ],
+    "horizon": [
+      0.115,
+      0.13,
+      0.155
+    ],
+    "ibl_blend": 0.5,
+    "ibl_intensity": 1.0,
+    "sky": [
+      0.16,
+      0.21,
+      0.3
+    ]
+  },
+  "ambient_occlusion": {
+    "bias": 0.015,
+    "enabled": true,
+    "radius": 0.55,
+    "strength": 1.0
   },
   "bloom": {
+    "firefly_suppression": false,
     "intensity": 0.3,
-    "scatter": 0.65,
-    "firefly_suppression": false
+    "scatter": 0.65
+  },
+  "cell_size": 1.0,
+  "day_fog": {
+    "base_height": -7.767000198364258,
+    "color": [
+      0.5400000214576721,
+      0.6399999856948853,
+      0.8199999928474426
+    ],
+    "density": 0.007300000172108412,
+    "height_falloff": 0.19499999284744263,
+    "scattering_power": 18.0,
+    "scattering_strength": 0.6499999761581421,
+    "start_distance": 5.0
+  },
+  "debug_mode": true,
+  "directional_light": {
+    "color": [
+      0.56,
+      0.74,
+      1.0
+    ],
+    "direction": [
+      0.8,
+      0.5,
+      0.35
+    ],
+    "intensity": 1.25
+  },
+  "fog": {
+    "base_height": 0.0,
+    "color": [
+      0.0430000014603138,
+      0.057999998331069946,
+      0.10499999672174454
+    ],
+    "density": 0.03500000014901161,
+    "height_falloff": 0.12999999523162842,
+    "scattering_power": 10.0,
+    "scattering_strength": 0.47999998927116394,
+    "start_distance": 5.0
+  },
+  "font_family": "Weiholmir",
+  "fps_counter": true,
+  "fxaa_level": "Off",
+  "game_title": "Spaghetti Engine",
+  "grid_height": 100,
+  "grid_width": 100,
+  "moon": {
+    "bloom_strength": 0.5,
+    "brightness": 3.2,
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "diameter_degrees": 5.0,
+    "halo_strength": 0.38,
+    "halo_width": 0.65
   },
   "msaa_level": 16,
-  "fxaa_level": "Off",
-  "font_family": "Weiholmir",
+  "physics": {
+    "*comment*": {
+      "corpse_lifetime_seconds": "Seconds before a ragdoll despawns. Set to 0 to disable ragdolls and despawn on death.",
+      "ground_adhesion_strength": "Fraction of excess upward speed removed per physics tick, from 0 to 1. Higher values reduce bouncing.",
+      "ground_normal_y": "Minimum absolute vertical surface normal for normal grip, from 0 to 1. At 0.9, slopes steeper than about 26 degrees use steep_surface_friction.",
+      "ground_snap_distance": "Maximum gap in meters that a grounded character follows downward. Larger values follow deeper dips.",
+      "max_climb_angle": "Steepest slope characters can run up, in degrees from level (0 to 90). Lower values block gentler hills.",
+      "steep_surface_friction": "Friction coefficient on steep mesh contacts. Lower values help characters slide past rock edges."
+    },
+    "corpse_lifetime_seconds": 0.0,
+    "ground_adhesion_strength": 0.65,
+    "ground_normal_y": 0.9,
+    "ground_snap_distance": 0.15,
+    "max_climb_angle": 45.0,
+    "steep_surface_friction": 0.1
+  },
+  "render_gizmos": false,
+  "shadow_debug": false,
   "spawn_system_enabled": true,
-  "webgl_compatibility_mode": false
+  "vsync": true,
+  "webgl_compatibility_mode": false,
+  "win_height": 1080.0,
+  "win_width": 1920.0,
+  "window_mode": "Windowed"
 }

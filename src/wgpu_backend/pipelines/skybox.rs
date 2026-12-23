@@ -1,43 +1,54 @@
-use std::num::NonZeroU64;
+mod diffuse_ibl;
 
 use wgpu::util::DeviceExt;
 
 use crate::{
     assets,
-    camera::{Camera, SkyCameraUniform},
-    util::constants::{FACES_CUBEMAP, SKYBOX_INDICES, SKYBOX_VERTICES},
+    util::constants::{DAY_CUBEMAP, FACES_CUBEMAP, SKYBOX_INDICES, SKYBOX_VERTICES},
     wgpu_backend::{
         cube_texture::CubeTexture,
         pipelines::{create_render_pipeline, shared},
     },
 };
 
+pub struct SkyEnvironment {
+    bind_group: wgpu::BindGroup,
+    pub diffuse_sh: [glam::Vec4; 9],
+}
+
 pub struct SkyboxResources {
-    pub layout: wgpu::BindGroupLayout,
-    pub env_layout: wgpu::BindGroupLayout,
-    pub camera_buffer: wgpu::Buffer,
-    pub camera_bind_group: wgpu::BindGroup,
-    pub env_bind_group: wgpu::BindGroup,
+    env_layout: wgpu::BindGroupLayout,
+    night: SkyEnvironment,
+    day: std::sync::OnceLock<SkyEnvironment>,
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
-    pub cube: CubeTexture,
     pub pipeline: wgpu::RenderPipeline,
 }
 
 impl SkyboxResources {
+    pub fn environment(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        daylight: bool,
+    ) -> &SkyEnvironment {
+        if daylight {
+            self.day.get_or_init(|| load_environment(device, queue, &self.env_layout, &DAY_CUBEMAP))
+        } else {
+            &self.night
+        }
+    }
+
     pub fn render_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        queue: &wgpu::Queue,
+        camera: &wgpu::BindGroup,
+        environment: &SkyEnvironment,
         color_view: &wgpu::TextureView,
         bright_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
-        camera: &Camera,
     ) {
-        let sky_uniform = SkyCameraUniform::from_camera(camera);
-        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&sky_uniform));
-
         let hdr_att = Some(wgpu::RenderPassColorAttachment {
             view: color_view,
             resolve_target: None,
@@ -77,8 +88,8 @@ impl SkyboxResources {
         });
 
         render_pass.set_pipeline(&self.pipeline);
-        render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        render_pass.set_bind_group(1, &self.env_bind_group, &[]);
+        render_pass.set_bind_group(0, camera, &[]);
+        render_pass.set_bind_group(1, &environment.bind_group, &[]);
         render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         render_pass.draw_indexed(0..self.index_count, 0, 0..1);
@@ -88,42 +99,11 @@ impl SkyboxResources {
 pub fn build(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    camera_layout: &wgpu::BindGroupLayout,
     scene_format: wgpu::TextureFormat,
     bright_format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
 ) -> SkyboxResources {
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("sky_cam_bind_group_layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: Some(
-                    NonZeroU64::new(size_of::<SkyCameraUniform>() as u64).unwrap(),
-                ),
-            },
-            count: None,
-        }],
-    });
-
-    let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("sky_camera_buffer"),
-        size: size_of::<SkyCameraUniform>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("sky_cam_bind_group"),
-        layout: &layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: camera_buffer.as_entire_binding(),
-        }],
-    });
-
     let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("skybox_vertices"),
         contents: bytemuck::cast_slice(&SKYBOX_VERTICES),
@@ -135,8 +115,6 @@ pub fn build(
         contents: bytemuck::cast_slice(&SKYBOX_INDICES),
         usage: wgpu::BufferUsages::INDEX,
     });
-
-    let cube = load_skybox_ldr_separated_faces(device, queue);
 
     let env_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("skybox bind group layout"),
@@ -160,20 +138,7 @@ pub fn build(
         ],
     });
 
-    let env_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("skybox bind group"),
-        layout: &env_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(cube.view()),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(cube.sampler()),
-            },
-        ],
-    });
+    let night = load_environment(device, queue, &env_layout, &FACES_CUBEMAP);
 
     let position_layout = wgpu::VertexBufferLayout {
         array_stride: size_of::<[f32; 3]>() as wgpu::BufferAddress,
@@ -197,7 +162,7 @@ pub fn build(
 
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Skybox Pipeline Layout"),
-        bind_group_layouts: &[Some(&layout), Some(&env_layout)],
+        bind_group_layouts: &[Some(camera_layout), Some(&env_layout)],
         immediate_size: 0,
     });
 
@@ -217,26 +182,30 @@ pub fn build(
     );
 
     SkyboxResources {
-        layout,
         env_layout,
-        camera_buffer,
-        camera_bind_group,
-        env_bind_group,
+        night,
+        day: std::sync::OnceLock::new(),
         vertex_buffer,
         index_buffer,
         index_count: SKYBOX_INDICES.len() as u32,
-        cube,
         pipeline,
     }
 }
 
-fn load_skybox_ldr_separated_faces(device: &wgpu::Device, queue: &wgpu::Queue) -> CubeTexture {
+fn load_environment(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    paths: &[&str; 6],
+) -> SkyEnvironment {
     // Route through `assets::read_bytes` so the same code works on native
     // (filesystem) and wasm (browser-preloaded asset map populated by
     // index.html before `init()`).
-    let first_bytes = assets::read_bytes(FACES_CUBEMAP[0]).unwrap();
-
-    let first = image::load_from_memory(&first_bytes).unwrap().to_rgba8();
+    let mut faces = paths.iter().map(|path| {
+        let bytes = assets::read_bytes(path).unwrap();
+        image::load_from_memory(&bytes).unwrap().into_rgba8()
+    });
+    let first = faces.next().unwrap();
 
     let (cube_w, cube_h) = first.dimensions();
 
@@ -252,10 +221,9 @@ fn load_skybox_ldr_separated_faces(device: &wgpu::Device, queue: &wgpu::Queue) -
         Some("Skybox cube"),
     );
 
-    for (layer, path) in FACES_CUBEMAP.iter().enumerate() {
-        let bytes = assets::read_bytes(path).unwrap();
-
-        let rgba = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    let mut projection = diffuse_ibl::Projection::default();
+    for (layer, rgba) in std::iter::once(first).chain(faces).enumerate() {
+        projection.add_face(layer, &rgba);
 
         let dst_origin = wgpu::Origin3d {
             x: 0,
@@ -283,5 +251,22 @@ fn load_skybox_ldr_separated_faces(device: &wgpu::Device, queue: &wgpu::Queue) -
             },
         );
     }
-    cube
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("skybox bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(cube.view()),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(cube.sampler()),
+            },
+        ],
+    });
+    SkyEnvironment {
+        bind_group,
+        diffuse_sh: projection.finish(),
+    }
 }

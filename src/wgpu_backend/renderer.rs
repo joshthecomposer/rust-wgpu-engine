@@ -4,7 +4,7 @@ use winit::window::Window;
 use wgpu::util::DeviceExt;
 
 use crate::{
-    camera::{Camera, CameraUniform, SkyCameraUniform},
+    camera::{Camera, CameraUniform},
     entity_manager::EntityManager,
     enums_types::InstanceUniform,
     lights::{DirLight, DirLightUniform, Lights},
@@ -51,6 +51,9 @@ pub struct Renderer {
     pub config: wgpu::SurfaceConfiguration,
     pub surface_view_format: wgpu::TextureFormat,
     pub depth_texture: texture::Texture,
+    ao_depth: texture::Texture,
+    lighting_bind_group: wgpu::BindGroup,
+    pub ao_config: crate::config::game_config::AmbientOcclusionConfig,
     pub alignment: usize,
     pub shared_layouts: SharedLayouts,
     pub camera: CameraBinding,
@@ -193,6 +196,7 @@ impl Renderer {
         let skybox = skybox::build(
             &device,
             &queue,
+            &shared_layouts.camera,
             scene_hdr_format,
             BRIGHT_FORMAT,
             DEPTH_FORMAT,
@@ -216,9 +220,11 @@ impl Renderer {
         let shadows = ShadowResources::build(
             &device,
             &shared_layouts,
-            &dir_light.buffer,
             &animated_model.bones_layout,
         );
+        let ao_depth = texture::Texture::create_depth_texture(&device, &config, "AO depth");
+        let lighting_bind_group =
+            shadows.lighting_bind_group(&device, &shared_layouts, &dir_light.buffer, &ao_depth.view);
 
         let particles = particles::build(
             &device,
@@ -257,6 +263,9 @@ impl Renderer {
             config,
             surface_view_format,
             depth_texture,
+            ao_depth,
+            lighting_bind_group,
+            ao_config: Default::default(),
             alignment,
             shared_layouts,
             camera,
@@ -289,6 +298,13 @@ impl Renderer {
 
         self.depth_texture =
             texture::Texture::create_depth_texture(&self.device, &self.config, "depth_texture");
+        self.ao_depth = texture::Texture::create_depth_texture(&self.device, &self.config, "AO depth");
+        self.lighting_bind_group = self.shadows.lighting_bind_group(
+            &self.device,
+            &self.shared_layouts,
+            &self.dir_light.buffer,
+            &self.ao_depth.view,
+        );
 
         let mut hdr_params = HdrCompositeParams::new();
         hdr_params.hdr_enabled = HDR_ENABLED;
@@ -420,14 +436,18 @@ impl Renderer {
 
         let mut camera_uniform = camera.uniform;
         camera_uniform.light_view_proj = light_space.to_cols_array_2d();
+        let eye = camera.prev_pos.lerp(camera.position, alpha);
+        camera_uniform.set_atmosphere(eye, camera.z_far, lights);
+        let ao = self.ao_config;
+        let ao_active = ao.enabled && ao.strength > 0.0 && ao.radius > ao.bias.max(0.0);
+        camera_uniform.ao_params = glam::vec4(
+            if ao_active { ao.strength } else { 0.0 },
+            ao.radius.max(0.0),
+            ao.bias.max(0.0),
+            0.0,
+        );
         self.queue
             .write_buffer(&self.camera.buffer, 0, bytemuck::bytes_of(&camera_uniform));
-
-        self.queue.write_buffer(
-            &self.dir_light.buffer,
-            0,
-            bytemuck::bytes_of(&lights.dir_light_uniform),
-        );
 
         let mut static_batches: Vec<StaticBatch<'_>> = Vec::new();
         let mut animated_batches: Vec<AnimatedBatch<'_>> = Vec::new();
@@ -511,17 +531,56 @@ impl Renderer {
             );
         }
 
+        // Reuse the scene's textured batches and bone offsets. The main pass
+        // samples this depth while writing to a separate depth attachment.
+        if ao_active {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("AO depth"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.ao_depth.view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(1, &self.camera.bind_group, &[]);
+            self.static_model.draw_prepared(
+                &mut pass,
+                &self.static_model.ao_depth_pipeline,
+                &static_batches,
+                true,
+            );
+            self.animated_model.draw_prepared(
+                &mut pass,
+                &self.animated_model.ao_depth_pipeline,
+                &animated_batches,
+                true,
+            );
+        }
+
         let hdr_view = self.hdr.scene_view();
         let bright_view = self.hdr.bright_view();
 
-        // write to hdr view
+        let sky = self.skybox.environment(&self.device, &self.queue, lights.is_day());
+        let mut lighting = lights.dir_light_uniform;
+        lighting.diffuse_sh = sky.diffuse_sh;
+        lighting.gather_points(em, eye, alpha);
+        self.queue
+            .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
+
         self.skybox.render_pass(
             &mut encoder,
-            &self.queue,
+            &self.camera.bind_group,
+            sky,
             hdr_view,
             bright_view,
             &self.depth_texture.view,
-            camera,
         );
 
         // SCENE RENDER PASS — opaque + translucent in one 2-target pass.
@@ -568,7 +627,7 @@ impl Renderer {
             rp.set_bind_group(1, &self.camera.bind_group, &[]);
 
             // STATIC MODEL PASS
-            rp.set_bind_group(2, &self.shadows.lighting_bind_group, &[]);
+            rp.set_bind_group(2, &self.lighting_bind_group, &[]);
             self.static_model.draw_prepared(
                 &mut rp,
                 &self.static_model.pipeline,
@@ -577,7 +636,7 @@ impl Renderer {
             );
 
             // ANIMATED MODEL PASS
-            rp.set_bind_group(3, &self.shadows.lighting_bind_group, &[]);
+            rp.set_bind_group(3, &self.lighting_bind_group, &[]);
             self.animated_model.draw_prepared(
                 &mut rp,
                 &self.animated_model.pipeline,

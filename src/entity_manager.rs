@@ -112,6 +112,7 @@ pub struct EntityManager {
     pub weapon_helper: SparseSet<WeaponActionsHelper>,
     pub behavior_trees: SparseSet<BehaviorTree>,
     pub projectile_controllers: SparseSet<ProjectileController>,
+    pub point_lights: SparseSet<crate::lights::PointLight>,
     pub damage_volumes: SparseSet<DamageVolume>,
     pub status_effects: SparseSet<Vec<StatusEffect>>,
 
@@ -213,6 +214,7 @@ impl EntityManager {
             weapon_helper: SparseSet::with_capacity(max_entities),
             behavior_trees: SparseSet::with_capacity(max_entities),
             projectile_controllers: SparseSet::with_capacity(max_entities),
+            point_lights: SparseSet::with_capacity(max_entities),
             damage_volumes: SparseSet::with_capacity(max_entities),
             status_effects: SparseSet::with_capacity(max_entities),
 
@@ -1372,6 +1374,7 @@ impl EntityManager {
             self.cleanup_timer.remove(id);
 
             self.source_ids.remove(id);
+            self.point_lights.remove(id);
             self.lifetimes.remove(id);
 
             // -----------------------------

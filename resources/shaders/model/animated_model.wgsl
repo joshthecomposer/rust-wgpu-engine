@@ -5,24 +5,12 @@ var t_diffuse: texture_2d<f32>;
 @group(0) @binding(1)
 var s_diffuse: sampler;
 
-struct CameraUniform {
-	view_proj: mat4x4<f32>,
-	inv_proj: mat4x4<f32>,
-	light_view_proj: mat4x4<f32>,
-}
 @group(1) @binding(0)
 var<uniform> camera: CameraUniform;
 
 @group(2) @binding(0)
 var<uniform> bone_matrices: array<mat4x4<f32>, MAX_BONES>;
 
-struct DirLightUniform {
-	direction: vec4<f32>,
-	view_pos: vec4<f32>,
-	ambient: vec4<f32>,
-	diffuse: vec4<f32>,
-	specular: vec4<f32>,
-}
 struct ShadowSampleUniform {
 	bias_scalar: f32,
 	border_fallback: u32,
@@ -37,6 +25,8 @@ var shadow_map: texture_depth_2d;
 var shadow_sampler: sampler;
 @group(3) @binding(3)
 var<uniform> shadow: ShadowSampleUniform;
+@group(3) @binding(4)
+var ao_depth: texture_depth_2d;
 
 struct VertexInput {
 	@location(0) position: vec3<f32>,
@@ -179,6 +169,13 @@ fn shadow_calculation(frag_pos_light_space: vec4<f32>, dot_light_normal: f32) ->
 	return sum / 9.0;
 }
 
+@fragment
+fn fs_depth(in: VertexOutput) {
+	if (in.cut_surface == 0u && textureSampleLevel(t_diffuse, s_diffuse, in.uv, 0.0).a < 0.5) {
+		discard;
+	}
+}
+
 fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
 	// Match the unlit DamageBlood particles in config/emitter_data.json.
 	if (in.cut_surface != 0u) {
@@ -196,7 +193,6 @@ fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
 		discard;
 	}
 
-	let flat_ambient = dir_light.ambient;
 	let light_dir = normalize(dir_light.direction.xyz);
 	let norm = normalize(in.normal.xyz);
 
@@ -206,7 +202,10 @@ fn calculate_directional_light(in: VertexOutput) -> vec4<f32> {
 
 	let s = shadow_calculation(in.frag_pos_light_space, dot_light_normal);
 
-	return vec4<f32>((flat_ambient.rgb + s * diffuse.rgb) * tex_sample.rgb, tex_sample.a);
+	let visibility = ambient_visibility(in.clip_position, norm);
+	let local_light = point_irradiance(in.world_position.xyz, norm);
+	let light = ambient_light(norm) * visibility + s * diffuse.rgb + local_light;
+	return vec4<f32>(light * tex_sample.rgb, tex_sample.a);
 
 }
 
@@ -229,9 +228,9 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
 
 	var out: FragmentOut;
 
-	let fog = fog_factor(in.clip_position);
+	let fog = world_fog(in.world_position.xyz);
 	out.color = apply_fog(lit, fog);
 
-	out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * (1.0 - fog), lit.a);
+	out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * fog.transmittance, lit.a);
 	return out;
 }

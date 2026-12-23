@@ -1,151 +1,35 @@
 #![allow(dead_code)]
-use std::collections::HashMap;
 
 use glam::{vec3, Vec3};
 
-use crate::{sparse_set::SparseSet, util::constants::WHITE};
+use crate::{
+    config::game_config::{AmbientConfig, FogConfig, SkyDiskConfig},
+    util::constants::WHITE,
+};
 
-pub struct PointStrength {
-    pub constant: f32,
-    pub linear: f32,
-    pub quadratic: f32,
-}
-
-pub const POINT_STRENGTHS: [(u32, PointStrength); 12] = [
-    (
-        7,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.7,
-            quadratic: 1.8,
-        },
-    ),
-    (
-        13,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.35,
-            quadratic: 0.44,
-        },
-    ),
-    (
-        20,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.22,
-            quadratic: 0.20,
-        },
-    ),
-    (
-        32,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.14,
-            quadratic: 0.07,
-        },
-    ),
-    (
-        50,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.09,
-            quadratic: 0.032,
-        },
-    ),
-    (
-        65,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.07,
-            quadratic: 0.017,
-        },
-    ),
-    (
-        100,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.045,
-            quadratic: 0.0075,
-        },
-    ),
-    (
-        160,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.027,
-            quadratic: 0.0028,
-        },
-    ),
-    (
-        200,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.022,
-            quadratic: 0.0019,
-        },
-    ),
-    (
-        325,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.014,
-            quadratic: 0.0007,
-        },
-    ),
-    (
-        600,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.007,
-            quadratic: 0.0002,
-        },
-    ),
-    (
-        3250,
-        PointStrength {
-            constant: 1.0,
-            linear: 0.0014,
-            quadratic: 0.000007,
-        },
-    ),
-];
-
+/// Attached to an entity. Its transform supplies the light's world position.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 pub struct PointLight {
-    pub position: Vec3,
-
-    pub ambient: Vec3,
-    pub diffuse: Vec3,
-    pub specular: Vec3,
-
-    pub constant: f32,
-    pub linear: f32,
-    pub quadratic: f32,
+    pub color: Vec3,
+    pub intensity: f32,
+    pub radius: f32,
 }
 
-impl PointLight {
-    pub fn with_default_strength(
-        position: Vec3,
-        ambient: Vec3,
-        diffuse: Vec3,
-        specular: Vec3,
-    ) -> Self {
-        Self {
-            position,
-            ambient,
-            diffuse,
-            specular,
-            constant: 1.0,
-            linear: 0.09,
-            quadratic: 0.032,
-        }
-    }
+// Keep in sync with DirLightUniform in model/lighting.wgsl.
+const MAX_POINT_LIGHTS: usize = 16;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct PointLightUniform {
+    position_inv_radius_sq: glam::Vec4,
+    radiance: glam::Vec4,
 }
 
 pub struct DirLight {
     pub direction: Vec3,
     pub view_pos: Vec3,
 
-    pub ambient: Vec3,
+    pub ambient: AmbientConfig,
     pub diffuse: Vec3,
     pub specular: Vec3,
 
@@ -153,10 +37,14 @@ pub struct DirLight {
 }
 
 impl DirLight {
+    pub fn unit_direction(&self) -> Vec3 {
+        self.direction.try_normalize().unwrap_or(Vec3::Y)
+    }
+
     pub fn new(
         direction: Vec3,
         view_pos: Vec3,
-        ambient: Vec3,
+        ambient: AmbientConfig,
         diffuse: Vec3,
         specular: Vec3,
     ) -> Self {
@@ -181,7 +69,7 @@ impl DirLight {
             direction,
             view_pos,
 
-            ambient: Vec3::splat(0.13),
+            ambient: AmbientConfig::default(),
             diffuse: WHITE,
             specular: WHITE,
 
@@ -190,13 +78,46 @@ impl DirLight {
     }
 }
 
-pub struct Lights {
-    next_light_id: usize,
-    pub point_lights: SparseSet<PointLight>,
-    pub velocities: SparseSet<Vec3>,
-    pub point_strengths: HashMap<u32, PointStrength>,
+struct AlternateLighting {
+    light: DirLight,
+    disk: SkyDiskConfig,
+}
 
+impl AlternateLighting {
+    fn daylight() -> Self {
+        let mut light = DirLight::default_white();
+        light.direction = vec3(0.72, 0.82, 0.35);
+        light.view_pos = light.direction * light.distance;
+        light.diffuse = vec3(1.0, 0.84, 0.65) * 2.0;
+        // Lift the shaded faces so AO stays visible under the warm sky.
+        light.ambient = AmbientConfig {
+            sky: vec3(0.47, 0.61, 0.82),
+            horizon: vec3(0.36, 0.40, 0.48),
+            ground: vec3(0.26, 0.21, 0.16),
+            ibl_blend: 0.35,
+            ibl_intensity: 3.0,
+        };
+        Self {
+            light,
+            disk: SkyDiskConfig {
+                diameter_degrees: 3.5,
+                color: vec3(1.0, 0.87, 0.58),
+                brightness: 9.0,
+                halo_strength: 1.8,
+                halo_width: 1.2,
+                bloom_strength: 0.75,
+            },
+        }
+    }
+}
+
+pub struct Lights {
     pub dir_light: DirLight,
+    pub night_fog: FogConfig,
+    pub day_fog: FogConfig,
+    pub disk: SkyDiskConfig,
+    daylight: bool,
+    alternate: AlternateLighting,
 
     pub near: f32,
     pub far: f32,
@@ -208,15 +129,14 @@ pub struct Lights {
 }
 
 impl Lights {
-    pub fn new(max_lights: usize) -> Self {
-        let point_strengths = HashMap::from(POINT_STRENGTHS);
+    pub fn new() -> Self {
         Self {
-            next_light_id: 0,
-            point_lights: SparseSet::with_capacity(max_lights),
-            velocities: SparseSet::with_capacity(max_lights),
-            point_strengths,
-
             dir_light: DirLight::default_white(),
+            night_fog: FogConfig::default(),
+            day_fog: FogConfig::daylight(),
+            disk: Default::default(),
+            daylight: false,
+            alternate: AlternateLighting::daylight(),
 
             near: 0.6,
             far: 115.756,
@@ -227,30 +147,34 @@ impl Lights {
         }
     }
 
-    // pub fn add_point_light(&mut self, mut light: PointLight, distance: u32) {
-    //     if let Some(strength) = self.point_strengths.get(&distance) {
-    //         light.constant = strength.constant;
-    //         light.linear = strength.linear;
-    //         light.quadratic = strength.quadratic;
-    //     }
-    //     self.point_lights.insert(self.next_light_id, light);
-    //     self.next_light_id += 1;
-    // }
+    pub fn is_day(&self) -> bool {
+        self.daylight
+    }
 
-    pub fn update(&mut self, _delta: &f32) {
-        for i in self.point_lights.iter_mut() {
-            if let Some(velocity) = self.velocities.get(i.key()) {
-                i.value.position += velocity;
-            }
+    pub fn set_daylight(&mut self, daylight: bool) {
+        if self.daylight == daylight {
+            return;
         }
-
+        // Keep ImGui edits to each light when switching back and forth.
+        std::mem::swap(&mut self.dir_light, &mut self.alternate.light);
+        std::mem::swap(&mut self.disk, &mut self.alternate.disk);
+        self.daylight = daylight;
         self.update_uniforms();
     }
 
     pub fn update_uniforms(&mut self) {
-        self.dir_light_uniform.direction = self.dir_light.direction.extend(1.0);
+        self.dir_light_uniform.direction = self.dir_light.unit_direction().extend(1.0);
         self.dir_light_uniform.view_pos = self.dir_light.view_pos.extend(1.0);
-        self.dir_light_uniform.ambient = self.dir_light.ambient.extend(1.0);
+        let ambient = self.dir_light.ambient;
+        self.dir_light_uniform.ambient_sky = ambient.sky.extend(0.0);
+        self.dir_light_uniform.ambient_horizon = ambient.horizon.extend(0.0);
+        self.dir_light_uniform.ambient_ground = ambient.ground.extend(0.0);
+        self.dir_light_uniform.ibl_params = glam::vec4(
+            ambient.ibl_blend.clamp(0.0, 1.0),
+            ambient.ibl_intensity.max(0.0),
+            0.0,
+            0.0,
+        );
         self.dir_light_uniform.diffuse = self.dir_light.diffuse.extend(1.0);
         self.dir_light_uniform.specular = self.dir_light.specular.extend(1.0);
     }
@@ -261,9 +185,15 @@ impl Lights {
 pub struct DirLightUniform {
     direction: glam::Vec4,
     view_pos: glam::Vec4,
-    ambient: glam::Vec4,
+    ambient_sky: glam::Vec4,
+    ambient_horizon: glam::Vec4,
+    ambient_ground: glam::Vec4,
     diffuse: glam::Vec4,
     specular: glam::Vec4,
+    ibl_params: glam::Vec4,
+    pub diffuse_sh: [glam::Vec4; 9],
+    point_count: [u32; 4],
+    points: [PointLightUniform; MAX_POINT_LIGHTS],
 }
 
 impl DirLightUniform {
@@ -271,9 +201,52 @@ impl DirLightUniform {
         Self {
             direction: glam::Vec4::ZERO,
             view_pos: glam::Vec4::ZERO,
-            ambient: glam::Vec4::ZERO,
+            ambient_sky: glam::Vec4::ZERO,
+            ambient_horizon: glam::Vec4::ZERO,
+            ambient_ground: glam::Vec4::ZERO,
             diffuse: glam::Vec4::ZERO,
             specular: glam::Vec4::ZERO,
+            ibl_params: glam::Vec4::ZERO,
+            diffuse_sh: [glam::Vec4::ZERO; 9],
+            point_count: [0; 4],
+            points: [PointLightUniform::default(); MAX_POINT_LIGHTS],
         }
+    }
+
+    pub fn gather_points(
+        &mut self,
+        em: &crate::entity_manager::EntityManager,
+        eye: Vec3,
+        alpha: f32,
+    ) {
+        // Keep the closest lights if a crowded fight exceeds the uniform budget.
+        let mut distances = [f32::INFINITY; MAX_POINT_LIGHTS];
+        let mut count = 0;
+        for entry in em.point_lights.iter() {
+            let light = entry.value();
+            if light.radius <= 0.0 || light.intensity <= 0.0 {
+                continue;
+            }
+            let Some(curr) = em.transforms.get(entry.key()) else {
+                continue;
+            };
+            let prev = em.prev_transforms.get(entry.key()).unwrap_or(curr);
+            let position = prev.position.lerp(curr.position, alpha);
+            let distance = position.distance_squared(eye);
+            let index = distances.partition_point(|&d| d <= distance);
+            if index == MAX_POINT_LIGHTS {
+                continue;
+            }
+            let end = count.min(MAX_POINT_LIGHTS - 1);
+            distances.copy_within(index..end, index + 1);
+            self.points.copy_within(index..end, index + 1);
+            distances[index] = distance;
+            self.points[index] = PointLightUniform {
+                position_inv_radius_sq: position.extend(1.0 / (light.radius * light.radius)),
+                radiance: (light.color * light.intensity).extend(0.0),
+            };
+            count = (count + 1).min(MAX_POINT_LIGHTS);
+        }
+        self.point_count[0] = count as u32;
     }
 }

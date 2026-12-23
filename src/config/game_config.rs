@@ -1,6 +1,158 @@
 use crate::{config::Config, enums_types::FxaaLevels};
 use serde::{Deserialize, Serialize};
 
+/// Radius and bias are world distances. Zero strength skips the depth pass.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AmbientOcclusionConfig {
+    pub enabled: bool,
+    pub strength: f32,
+    pub radius: f32,
+    pub bias: f32,
+}
+
+impl Default for AmbientOcclusionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            strength: 1.0,
+            radius: 0.55,
+            bias: 0.015,
+        }
+    }
+}
+
+/// Sky appearance only. Halo width is measured in disk radii.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SkyDiskConfig {
+    pub diameter_degrees: f32,
+    pub color: glam::Vec3,
+    pub brightness: f32,
+    pub halo_strength: f32,
+    pub halo_width: f32,
+    pub bloom_strength: f32,
+}
+
+impl Default for SkyDiskConfig {
+    fn default() -> Self {
+        Self {
+            diameter_degrees: 5.0,
+            color: glam::Vec3::ONE,
+            brightness: 3.2,
+            halo_strength: 0.38,
+            halo_width: 0.65,
+            bloom_strength: 0.5,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct DirectionalLightConfig {
+    /// World direction toward the light. Color is linear RGB.
+    pub direction: glam::Vec3,
+    pub color: glam::Vec3,
+    pub intensity: f32,
+}
+
+impl Default for DirectionalLightConfig {
+    fn default() -> Self {
+        Self {
+            direction: glam::vec3(0.8, 0.5, 0.35),
+            color: glam::vec3(0.56, 0.74, 1.0),
+            intensity: 1.25,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FogConfig {
+    pub color: glam::Vec3,
+    pub density: f32,
+    pub base_height: f32,
+    pub height_falloff: f32,
+    pub start_distance: f32,
+    pub scattering_strength: f32,
+    pub scattering_power: f32,
+}
+
+impl Default for FogConfig {
+    fn default() -> Self {
+        Self {
+            color: glam::vec3(0.043, 0.058, 0.105),
+            density: 0.035,
+            base_height: 0.0,
+            height_falloff: 0.13,
+            start_distance: 5.0,
+            scattering_strength: 0.48,
+            scattering_power: 10.0,
+        }
+    }
+}
+
+impl FogConfig {
+    pub fn daylight() -> Self {
+        Self {
+            color: glam::vec3(0.54, 0.64, 0.82),
+            density: 0.018,
+            scattering_strength: 0.65,
+            scattering_power: 18.0,
+            ..Self::default()
+        }
+    }
+
+    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+    pub fn save_presets(path: &str, night: Self, day: Self) -> std::io::Result<()> {
+        use std::{fs, io, path::Path};
+
+        // Merge into the latest file so other settings edited on disk survive.
+        let mut data: serde_json::Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+        let settings = data.as_object_mut().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "Expected a game config object")
+        })?;
+        settings.insert("fog".into(), serde_json::to_value(night)?);
+        settings.insert("day_fog".into(), serde_json::to_value(day)?);
+        let json = serde_json::to_string_pretty(&data)? + "\n";
+        serde_json::from_str::<GameConfig>(&json)?;
+
+        // Replace the original only after the entire new file has been written.
+        let temp = Path::new(path).with_extension(format!("{}.tmp", std::process::id()));
+        let mut file = fs::File::create_new(&temp)?;
+        let result = io::Write::write_all(&mut file, json.as_bytes());
+        drop(file);
+        let result = result.and_then(|_| fs::rename(&temp, path));
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result
+    }
+}
+
+/// Linear RGB irradiance multipliers for world-space surface normals.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AmbientConfig {
+    pub sky: glam::Vec3,
+    pub horizon: glam::Vec3,
+    pub ground: glam::Vec3,
+    pub ibl_blend: f32,
+    pub ibl_intensity: f32,
+}
+
+impl Default for AmbientConfig {
+    fn default() -> Self {
+        Self {
+            sky: glam::vec3(0.16, 0.21, 0.30),
+            horizon: glam::vec3(0.115, 0.13, 0.155),
+            ground: glam::vec3(0.085, 0.065, 0.05),
+            ibl_blend: 0.5,
+            ibl_intensity: 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct BloomConfig {
@@ -70,6 +222,18 @@ pub struct GameConfig {
     #[serde(default)]
     pub physics: PhysicsConfig,
     #[serde(default)]
+    pub ambient: AmbientConfig,
+    #[serde(default)]
+    pub ambient_occlusion: AmbientOcclusionConfig,
+    #[serde(default)]
+    pub directional_light: DirectionalLightConfig,
+    #[serde(default)]
+    pub moon: SkyDiskConfig,
+    #[serde(default)]
+    pub fog: FogConfig,
+    #[serde(default = "FogConfig::daylight")]
+    pub day_fog: FogConfig,
+    #[serde(default)]
     pub bloom: BloomConfig,
     pub msaa_level: i32,
     pub fxaa_level: FxaaLevels,
@@ -95,6 +259,12 @@ impl Default for GameConfig {
             render_gizmos: false,
             shadow_debug: false,
             physics: PhysicsConfig::default(),
+            ambient: AmbientConfig::default(),
+            ambient_occlusion: AmbientOcclusionConfig::default(),
+            directional_light: DirectionalLightConfig::default(),
+            moon: SkyDiskConfig::default(),
+            fog: FogConfig::default(),
+            day_fog: FogConfig::daylight(),
             bloom: BloomConfig::default(),
             msaa_level: 16,
             fxaa_level: FxaaLevels::Off,

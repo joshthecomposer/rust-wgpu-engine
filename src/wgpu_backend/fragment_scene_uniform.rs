@@ -41,7 +41,7 @@ impl FragmentSceneUniform {
         let d = lights.dir_light.direction.normalize();
         Self::from_dir_light_fields(
             d,
-            lights.dir_light.ambient,
+            lights.dir_light.ambient.horizon,
             lights.dir_light.diffuse,
             lights.dir_light.specular,
             camera.position,
@@ -78,7 +78,7 @@ impl FragmentSceneUniform {
         let d = DirLight::default_white();
         Self::from_dir_light_fields(
             d.direction.normalize(),
-            d.ambient,
+            d.ambient.horizon,
             d.diffuse,
             d.specular,
             camera.position,

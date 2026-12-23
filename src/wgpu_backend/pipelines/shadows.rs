@@ -34,8 +34,6 @@ pub struct ShadowResources {
     pub light_buffer: wgpu::Buffer,
     pub light_bind_group: wgpu::BindGroup,
     pub sample_buffer: wgpu::Buffer,
-    /// Directional light + shadow map (group 2 static, group 3 animated).
-    pub lighting_bind_group: wgpu::BindGroup,
     pub static_pipeline: wgpu::RenderPipeline,
     pub animated_pipeline: wgpu::RenderPipeline,
 }
@@ -44,7 +42,6 @@ impl ShadowResources {
     pub fn build(
         device: &wgpu::Device,
         shared: &SharedLayouts,
-        dir_light_buffer: &wgpu::Buffer,
         bones_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shadow_size = wgpu::Extent3d {
@@ -107,29 +104,6 @@ impl ShadowResources {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
-        let lighting_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("lighting_bind_group"),
-            layout: &shared.dir_light,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: dir_light_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&depth_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&depth_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: sample_buffer.as_entire_binding(),
-                },
-            ],
-        });
-
         let static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("static_shadow_pipeline_layout"),
             bind_group_layouts: &[Some(&shared.light_space)],
@@ -150,6 +124,7 @@ impl ShadowResources {
             },
             Some("static_shadow_pipeline"),
             Some(wgpu::Face::Front),
+            None,
         );
 
         let animated_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -172,6 +147,7 @@ impl ShadowResources {
             },
             Some("animated_shadow_pipeline"),
             Some(wgpu::Face::Front),
+            None,
         );
 
         Self {
@@ -181,10 +157,44 @@ impl ShadowResources {
             light_buffer,
             light_bind_group,
             sample_buffer,
-            lighting_bind_group,
             static_pipeline,
             animated_pipeline,
         }
+    }
+
+    pub fn lighting_bind_group(
+        &self,
+        device: &wgpu::Device,
+        shared: &SharedLayouts,
+        dir_light_buffer: &wgpu::Buffer,
+        ao_depth: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lighting_bind_group"),
+            layout: &shared.dir_light,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: dir_light_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.depth_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.sample_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(ao_depth),
+                },
+            ],
+        })
     }
 
     pub fn compute_light_space(lights: &Lights, camera: &Camera, alpha: f32) -> glam::Mat4 {
@@ -192,7 +202,7 @@ impl ShadowResources {
         let far_plane = lights.far;
         let half_bound = lights.bounds;
 
-        let light_dir = lights.dir_light.direction.normalize();
+        let light_dir = lights.dir_light.unit_direction();
         let light_distance = lights.dir_light.distance;
 
         // Match the interpolated view / instance transforms used during the scene pass.
@@ -213,8 +223,12 @@ impl ShadowResources {
             far_plane,
         );
 
-        let light_view =
-            glam::Mat4::look_at_rh(light_pos, shadow_center, glam::Vec3::new(0.0, 1.0, 0.0));
+        let up = if light_dir.y.abs() > 0.999 {
+            glam::Vec3::Z
+        } else {
+            glam::Vec3::Y
+        };
+        let light_view = glam::Mat4::look_at_rh(light_pos, shadow_center, up);
 
         light_projection * light_view
     }

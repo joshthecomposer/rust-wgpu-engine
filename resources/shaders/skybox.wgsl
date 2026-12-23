@@ -1,9 +1,5 @@
-struct SkyCamera {
-    view_rot: mat4x4<f32>,
-    proj: mat4x4<f32>,
-}
 @group(0) @binding(0)
-var<uniform> sky_cam: SkyCamera;
+var<uniform> camera: CameraUniform;
 
 @group(1) @binding(0)
 var env_map: texture_cube<f32>;
@@ -19,11 +15,12 @@ struct VertexOutput {
 fn vs_main(@location(0) position: vec3<f32>) -> VertexOutput {
     var out: VertexOutput;
 
-    let p = sky_cam.proj * sky_cam.view_rot * vec4<f32>(position, 1.0);
+    // A direction (w = 0) ignores camera translation.
+    let p = camera.view_proj * vec4<f32>(position, 0.0);
     // Same idea as gl_Position = vec4(pos.xy, pos.w, pos.w): NDC z → 1 (far), works with depth cleared to 1 + LessEqual.
     out.clip_position = vec4<f32>(p.x, p.y, p.w, p.w);
 
-    out.tex_coords = vec3<f32>(position.x, position.y, -position.z);
+    out.tex_coords = position;
 
     return out;
 }
@@ -33,12 +30,27 @@ struct FragmentOut {
 	@location(1) bright: vec4<f32>,
 }
 
-// TODO: Write to the brightness output??????
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
-	var out: FragmentOut;
-	let sky = textureSample(env_map, env_sampler, normalize(in.tex_coords));
-	out.color = apply_fog(sky, 0.85);
-	out.bright = vec4<f32>(0.0);
-    return out;
+    let ray = normalize(in.tex_coords);
+    let sky = textureSample(env_map, env_sampler, vec3<f32>(ray.xy, -ray.z));
+    let fog = ray_fog(ray, camera.fog_height.z);
+    let axis = camera.light_direction_power.xyz;
+    let radius = camera.disk_color_radius.w;
+    let params = camera.disk_params;
+    let separation = length(ray - axis);
+    let pixel = max(0.5 * fwidth(separation), 0.000001);
+    var coverage = 0.0;
+    var emission = vec3<f32>(0.0);
+    if (radius > 0.0 && params.x > 0.0) {
+        let edge = separation - radius;
+        coverage = 1.0 - smoothstep(-pixel, pixel, edge);
+        let falloff = max(edge, 0.0) / (radius * params.z);
+        let corona = (1.0 - coverage) * params.y * exp(-falloff);
+        emission = camera.disk_color_radius.rgb * (params.x * coverage + corona);
+    }
+    let scene = vec4<f32>(sky.rgb * (1.0 - coverage) + emission, 1.0);
+    // Only the visible sun or moon emission feeds bloom, excluding stars and fog.
+    let bright = emission * fog.transmittance * params.w;
+    return FragmentOut(apply_fog(scene, fog), vec4<f32>(bright, 0.0));
 }

@@ -72,10 +72,14 @@ fn spawn_projectiles(
             continue;
         };
 
-        if matches!(
-            em.entity_types.get(id).map(String::as_str),
-            Some("Staff" | "FireStaff" | "IceStaff")
-        ) {
+        let weapon = em.entity_types.get(id).map(String::as_str);
+        if let Some(light) = weapon
+            .and_then(|name| em.entity_type_register.get(name))
+            .and_then(|config| config.projectile_light)
+        {
+            em.point_lights.insert(sphere_id, light);
+        }
+        if matches!(weapon, Some("Staff" | "FireStaff" | "IceStaff")) {
             cmds.particles.push(PartCmd {
                 name: "StaffProjectileTrail".into(),
                 kind: PartKind::FollowEntity(sphere_id),
