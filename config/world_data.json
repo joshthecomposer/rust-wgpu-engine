@@ -509,19 +509,19 @@
       "entity_type": "psx_knight",
       "faction": "Player",
       "position": [
-        43.135246,
-        2.5987222,
-        50.806953
+        41.832405,
+        0.39872468,
+        55.66298
       ],
       "rotation": [
         0.0,
-        0.83737206,
+        -0.946777,
         0.0,
-        0.5466334
+        0.32189015
       ],
       "weapons": null,
       "base_speed": 5.0,
-      "health": 100000.0,
+      "health": 99962.0,
       "max_health": 100000.0,
       "mana": 100.0,
       "max_mana": 100.0,
@@ -530,32 +530,6 @@
       "jump_height": 1.0,
       "cleanup_timer": null,
       "pickup_range": 3.0
-    },
-    {
-      "entity_type": "OrcSword",
-      "faction": "Item",
-      "position": [
-        38.36038,
-        2.6240778,
-        49.467842
-      ],
-      "rotation": [
-        0.02703137,
-        0.027153593,
-        0.7065636,
-        0.7066116
-      ],
-      "weapons": null,
-      "base_speed": null,
-      "health": null,
-      "max_health": null,
-      "mana": null,
-      "max_mana": null,
-      "level": null,
-      "name": null,
-      "jump_height": null,
-      "cleanup_timer": null,
-      "pickup_range": null
     },
     {
       "entity_type": "RedGrass01",
@@ -736,6 +710,58 @@
       "level": 1,
       "name": null,
       "jump_height": 1.0,
+      "cleanup_timer": null,
+      "pickup_range": null
+    },
+    {
+      "entity_type": "Obelisk",
+      "faction": "World",
+      "position": [
+        -8.961,
+        2.818,
+        43.32
+      ],
+      "rotation": [
+        -0.6674687,
+        -0.18200566,
+        0.0,
+        0.7220523
+      ],
+      "weapons": null,
+      "base_speed": null,
+      "health": 100.0,
+      "max_health": 100.0,
+      "mana": 100.0,
+      "max_mana": 100.0,
+      "level": 1,
+      "name": null,
+      "jump_height": 1.0,
+      "cleanup_timer": null,
+      "pickup_range": null
+    },
+    {
+      "entity_type": "OrcSword",
+      "faction": "Item",
+      "position": [
+        33.487003,
+        0.5140765,
+        45.09524
+      ],
+      "rotation": [
+        0.58738637,
+        0.5697015,
+        0.4102471,
+        0.40263486
+      ],
+      "weapons": null,
+      "base_speed": null,
+      "health": null,
+      "max_health": null,
+      "mana": null,
+      "max_mana": null,
+      "level": null,
+      "name": null,
+      "jump_height": null,
       "cleanup_timer": null,
       "pickup_range": null
     }

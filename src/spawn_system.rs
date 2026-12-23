@@ -202,7 +202,7 @@ impl Default for SpawnManager {
         Self {
             rounds: VecDeque::from([
                 RoundData {
-                    amount: 100,
+                    amount: 1,
                     health_override: None,
                     spawned: false,
                     weapons: Some(vec!["OrcSword".to_string(), "DoubleAxe".to_string()]),
