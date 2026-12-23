@@ -181,6 +181,11 @@ pub struct Camera {
 }
 
 impl Camera {
+    pub(crate) fn player_target(em: &EntityManager) -> Option<Vec3> {
+        let player = em.transforms.get(em.get_player_id()?)?;
+        Some(player.position + vec3(0.0, 1.1, 0.0))
+    }
+
     pub fn new() -> Self {
         Self {
             yaw: -90.0,
@@ -257,10 +262,8 @@ impl Camera {
                 self.target = self.position + self.forward;
             }
             CameraState::Third => {
-                if let Some(player_key) = em.factions.iter().find(|e| e.value() == "Player") {
-                    let player_transform = em.transforms.get(player_key.key()).unwrap();
-
-                    self.desired_target = player_transform.position + vec3(0.0, 1.1, 0.0);
+                if let Some(target) = Self::player_target(em) {
+                    self.desired_target = target;
 
                     let yaw_rad = self.yaw.to_radians() as f32;
                     let pitch_rad = self.pitch.to_radians() as f32;

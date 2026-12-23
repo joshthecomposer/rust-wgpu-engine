@@ -10,15 +10,37 @@ use std::ffi::CString;
 use glam::Vec3;
 
 const AUDIO_CHANNELS: i32 = 2_000;
+// Whee streams fire.wav. Skip its fade-in and start on a louder burst.
+const LAUNCH_OFFSET_MS: i32 = 2700;
+const LAUNCH_MIN_DISTANCE: f32 = 5.0;
+const LAUNCH_FADE_SECONDS: f32 = 0.8;
+const LAUNCH_SECONDS: f32 = 0.05 + LAUNCH_FADE_SECONDS;
+
+#[derive(PartialEq)]
+enum Playback {
+    OneShot,
+    PlayerStep,
+    Launch,
+}
 
 use crate::{
     camera::Camera,
     command_buffer::{CommandBuffer, SoundKind},
     config::sound_config::SoundConfig,
     entity_manager::EntityManager,
-    enums_types::SoundType,
+    enums_types::{CameraState, SoundType},
     physics::PhysicsState,
 };
+
+// Keep panning relative to the camera, but measure gameplay sound distances from the player.
+fn attenuation_position(camera: &Camera, em: &EntityManager) -> Vec3 {
+    match camera.move_state {
+        CameraState::Third | CameraState::Locked => {
+            Camera::player_target(em).unwrap_or(camera.position)
+        }
+        CameraState::Free | CameraState::Gallery => camera.position,
+    }
+}
 
 #[cfg(all(target_arch = "wasm32", feature = "web_audio"))]
 use wasm_bindgen::JsValue;
@@ -39,15 +61,18 @@ use crate::sound::fmod::FMOD_Studio_EventDescription_LoadSampleData;
     not(target_arch = "wasm32")
 ))]
 use super::fmod::{
-    FMOD_Studio_System_GetCoreSystem, FMOD_System_SetSoftwareChannels,
-    FMOD_Studio_EventInstance_SetProperty, FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY,
     FMOD_Studio_EventDescription_CreateInstance, FMOD_Studio_EventInstance_Release,
     FMOD_Studio_EventInstance_Set3DAttributes, FMOD_Studio_EventInstance_SetParameterByName,
-    FMOD_Studio_EventInstance_Start, FMOD_Studio_EventInstance_Stop, FMOD_Studio_System_Create,
+    FMOD_Studio_EventInstance_SetProperty, FMOD_Studio_EventInstance_SetTimelinePosition,
+    FMOD_Studio_EventInstance_SetVolume, FMOD_Studio_EventInstance_Start,
+    FMOD_Studio_EventInstance_Stop, FMOD_Studio_System_Create, FMOD_Studio_System_GetCoreSystem,
     FMOD_Studio_System_GetEvent, FMOD_Studio_System_Initialize, FMOD_Studio_System_LoadBankFile,
-    FMOD_Studio_System_SetListenerAttributes, FMOD_Studio_System_Update, FMOD_3D_ATTRIBUTES,
-    FMOD_INIT_NORMAL, FMOD_STUDIO_BANK, FMOD_STUDIO_EVENTDESCRIPTION, FMOD_STUDIO_EVENTINSTANCE,
-    FMOD_STUDIO_INIT_NORMAL, FMOD_STUDIO_SYSTEM, FMOD_VECTOR, FMOD_VERSION,
+    FMOD_Studio_System_SetListenerAttributes, FMOD_Studio_System_Update,
+    FMOD_System_SetSoftwareChannels, FMOD_3D_ATTRIBUTES, FMOD_INIT_NORMAL, FMOD_STUDIO_BANK,
+    FMOD_STUDIO_EVENTDESCRIPTION, FMOD_STUDIO_EVENTINSTANCE,
+    FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY, FMOD_STUDIO_EVENT_PROPERTY_MINIMUM_DISTANCE,
+    FMOD_STUDIO_EVENT_PROPERTY_SCHEDULE_DELAY, FMOD_STUDIO_INIT_NORMAL, FMOD_STUDIO_SYSTEM,
+    FMOD_VECTOR, FMOD_VERSION,
 };
 
 #[cfg(all(
@@ -83,6 +108,7 @@ pub struct SoundManager {
     pub sounds: HashMap<SoundType, SoundData>, //The key (String) is the sound_name in the game_config.json
     pub active_sounds: HashMap<SoundType, FMOD_STUDIO_EVENTINSTANCE>,
     pub active_3d_sounds: HashMap<usize, Vec<FMOD_STUDIO_EVENTINSTANCE>>,
+    launches: Vec<(FMOD_STUDIO_EVENTINSTANCE, f32)>,
     pub master_volume: f32,
 
     last_listener_pos: Option<Vec3>,
@@ -185,6 +211,7 @@ impl SoundManager {
             sounds,
             master_volume: 1.0,
             active_3d_sounds: HashMap::new(),
+            launches: Vec::new(),
             active_sounds: HashMap::new(),
 
             last_listener_pos: None,
@@ -200,16 +227,20 @@ impl SoundManager {
         ps: &PhysicsState,
         dt: f32,
     ) {
-        self.set_listener_attributes(camera, dt);
+        self.fade_launches(dt);
+        self.set_listener_attributes(camera, attenuation_position(camera, em), dt);
         let soundcmds = std::mem::take(&mut cmds.sound);
 
         for c in soundcmds {
             match c.kind {
+                SoundKind::ProjectileLaunch(p) => {
+                    self.play_sound_3d(SoundType::Whee, &p, Playback::Launch);
+                }
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p, false);
+                    self.play_sound_3d(t, &p, Playback::OneShot);
                 }
                 SoundKind::PlayerFootstep(p) => {
-                    self.play_sound_3d(SoundType::Footstep, &p, true);
+                    self.play_sound_3d(SoundType::Footstep, &p, Playback::PlayerStep);
                 }
                 SoundKind::Sound2d(t) => {
                     self.play_sound_2d(t);
@@ -246,7 +277,7 @@ impl SoundManager {
     //     Some(count as i32)
     // }
 
-    pub fn set_listener_attributes(&mut self, camera: &Camera, dt: f32) {
+    fn set_listener_attributes(&mut self, camera: &Camera, attenuation: Vec3, dt: f32) {
         let forward = camera.forward.normalize();
         let up = camera.up.normalize();
 
@@ -273,7 +304,7 @@ impl SoundManager {
                 self.fmod_system,
                 0,
                 &attributes,
-                std::ptr::null(),
+                &Self::opengl_to_fmod(attenuation),
             );
             if result != 0 {
                 eprintln!("Failed to set listener attributes: {}", result);
@@ -281,7 +312,26 @@ impl SoundManager {
         }
     }
 
-    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
+    fn fade_launches(&mut self, dt: f32) {
+        self.launches.retain_mut(|(instance, remaining)| unsafe {
+            *remaining -= dt;
+            if *remaining >= LAUNCH_FADE_SECONDS {
+                return true;
+            }
+            let volume = *remaining / LAUNCH_FADE_SECONDS;
+            if *remaining > 0.0 && FMOD_Studio_EventInstance_SetVolume(*instance, volume) == 0 {
+                return true;
+            }
+            FMOD_Studio_EventInstance_Stop(
+                *instance,
+                super::fmod::FMOD_STUDIO_STOP_MODE::FMOD_STUDIO_STOP_IMMEDIATE,
+            );
+            FMOD_Studio_EventInstance_Release(*instance);
+            false
+        });
+    }
+
+    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, playback: Playback) {
         let sound_data = match self.sounds.get(&sound_type) {
             Some(data) => data,
             None => {
@@ -324,7 +374,7 @@ impl SoundManager {
                 eprintln!("Failed to set 3D attributes: {}", set_result);
             }
 
-            if player_step {
+            if playback == Playback::PlayerStep {
                 let result = FMOD_Studio_EventInstance_SetProperty(
                     instance,
                     FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY,
@@ -335,18 +385,37 @@ impl SoundManager {
                 }
             }
 
+            if playback == Playback::Launch {
+                // This short burst can start as soon as the stream is ready.
+                let delay = FMOD_Studio_EventInstance_SetProperty(
+                    instance,
+                    FMOD_STUDIO_EVENT_PROPERTY_SCHEDULE_DELAY,
+                    0.0,
+                );
+                if delay != 0 {
+                    eprintln!("FMOD launch schedule delay override failed ({delay})");
+                }
+                let seek =
+                    FMOD_Studio_EventInstance_SetTimelinePosition(instance, LAUNCH_OFFSET_MS);
+                if seek != 0 {
+                    eprintln!("FMOD launch seek failed ({seek}), playing from the beginning");
+                }
+                let distance = FMOD_Studio_EventInstance_SetProperty(
+                    instance,
+                    FMOD_STUDIO_EVENT_PROPERTY_MINIMUM_DISTANCE,
+                    LAUNCH_MIN_DISTANCE,
+                );
+                if distance != 0 {
+                    eprintln!("FMOD launch minimum distance failed ({distance})");
+                }
+            }
             let play_result = FMOD_Studio_EventInstance_Start(instance);
             if play_result != 0 {
                 eprintln!("FMOD sound failed to start: {}", play_result);
+            } else if playback == Playback::Launch {
+                self.launches.push((instance, LAUNCH_SECONDS));
+                return;
             }
-
-            //self.active_3d_sounds
-            //    .entry(entity_id)
-            //    .or_insert(Vec::new())
-            //    .push(instance);
-
-            // We don't wanna release on continuous sounds, so there should be a separate path for
-            // continuous
             FMOD_Studio_EventInstance_Release(instance);
         }
     }
@@ -605,14 +674,17 @@ impl SoundManager {
         dt: f32,
     ) {
         let soundcmds = std::mem::take(&mut cmds.sound);
-        self.set_listener_attributes(camera, dt);
+        self.set_listener_attributes(camera, attenuation_position(camera, em), dt);
         for c in soundcmds {
             match c.kind {
+                SoundKind::ProjectileLaunch(p) => {
+                    self.play_sound_3d(SoundType::Whee, &p, Playback::Launch);
+                }
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p, false);
+                    self.play_sound_3d(t, &p, Playback::OneShot);
                 }
                 SoundKind::PlayerFootstep(p) => {
-                    self.play_sound_3d(SoundType::Footstep, &p, true);
+                    self.play_sound_3d(SoundType::Footstep, &p, Playback::PlayerStep);
                 }
                 SoundKind::Sound2d(t) => {
                     self.play_sound_2d(t);
@@ -628,7 +700,7 @@ impl SoundManager {
         }
     }
 
-    pub fn set_listener_attributes(&mut self, camera: &Camera, dt: f32) {
+    fn set_listener_attributes(&mut self, camera: &Camera, attenuation: Vec3, dt: f32) {
         if !web_fmod_bridge::bridge_is_ready() {
             return;
         }
@@ -649,6 +721,7 @@ impl SoundManager {
         let v = Self::opengl_to_fmod_vec(velocity);
         let f = Self::opengl_to_fmod_vec(forward);
         let u = Self::opengl_to_fmod_vec(up);
+        let a = Self::opengl_to_fmod_vec(attenuation);
         web_fmod_bridge::call_bridge(
             "setListener",
             &[
@@ -664,6 +737,9 @@ impl SoundManager {
                 JsValue::from_f64(f64::from(u.x)),
                 JsValue::from_f64(f64::from(u.y)),
                 JsValue::from_f64(f64::from(u.z)),
+                JsValue::from_f64(f64::from(a.x)),
+                JsValue::from_f64(f64::from(a.y)),
+                JsValue::from_f64(f64::from(a.z)),
             ],
         );
     }
@@ -771,7 +847,7 @@ impl SoundManager {
         }
     }
 
-    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
+    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, playback: Playback) {
         if !self.sounds.contains_key(&sound_type) {
             eprintln!("Sound {} not found", sound_type);
             return;
@@ -788,7 +864,15 @@ impl SoundManager {
                 JsValue::from_f64(f64::from(p.x)),
                 JsValue::from_f64(f64::from(p.y)),
                 JsValue::from_f64(f64::from(p.z)),
-                JsValue::from_bool(player_step),
+                JsValue::from_bool(playback == Playback::PlayerStep),
+                JsValue::from_f64(if playback == Playback::Launch {
+                    f64::from(LAUNCH_SECONDS)
+                } else {
+                    0.0
+                }),
+                JsValue::from_f64(f64::from(LAUNCH_FADE_SECONDS)),
+                JsValue::from_f64(f64::from(LAUNCH_OFFSET_MS)),
+                JsValue::from_f64(f64::from(LAUNCH_MIN_DISTANCE)),
             ],
         );
     }
@@ -876,8 +960,6 @@ impl SoundManager {
         let _ = std::mem::take(&mut cmds.sound);
     }
 
-    pub fn set_listener_attributes(&self, _camera: &Camera, _dt: f32) {}
-
     pub fn play_sound_3d(&mut self, _sound_type: SoundType, _position: &Vec3) {}
 
     pub fn play_sound_2d(&mut self, sound_type: SoundType) {
@@ -910,6 +992,11 @@ impl SoundManager {
             any(target_os = "macos", target_os = "windows"),
             not(target_arch = "wasm32")
         ))]
-        self.update_fmod();
+        {
+            self.fade_launches(LAUNCH_SECONDS);
+            self.update_fmod();
+        }
+        #[cfg(all(target_arch = "wasm32", feature = "web_audio"))]
+        web_fmod_bridge::call_bridge("stopLaunches", &[]);
     }
 }

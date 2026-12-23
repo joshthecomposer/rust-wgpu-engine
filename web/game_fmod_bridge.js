@@ -11,6 +11,18 @@
   const active2d = new Map();
   /** @type {Map<number, object[]>} entity id -> instances (reserved; native path may use later) */
   const active3dByEntity = new Map();
+  const launches = new Map();
+
+  function fadeLaunches(now) {
+    for (const [inst, { end, fadeMs }] of launches) {
+      const remaining = end - now;
+      if (remaining >= fadeMs) continue;
+      if (remaining > 0 && inst.setVolume(remaining / fadeMs) === 0) continue;
+      inst.stop(STUDIO_STOP_IMMEDIATE);
+      inst.release();
+      launches.delete(inst);
+    }
+  }
 
   let pendingConfig = null;
   let runtimeStarting = false;
@@ -200,9 +212,15 @@
       return booted && studio !== null;
     },
 
+    stopLaunches() {
+      fadeLaunches(Infinity);
+      if (studio) checkFmodResult(studio.update(), "studio.update");
+    },
+
     update() {
       if (!studio) return;
       try {
+        if (launches.size) fadeLaunches(performance.now());
         checkFmodResult(studio.update(), "studio.update");
       } catch (e) {
         console.warn("[LearnOpenglFmod] update", e);
@@ -223,8 +241,11 @@
      * @param {number} ux
      * @param {number} uy
      * @param {number} uz
+     * @param {number} ax Attenuation position in FMOD space
+     * @param {number} ay
+     * @param {number} az
      */
-    setListener(px, py, pz, vx, vy, vz, fx, fy, fz, ux, uy, uz) {
+    setListener(px, py, pz, vx, vy, vz, fx, fy, fz, ux, uy, uz, ax, ay, az) {
       if (!studio) return;
       const pos = { x: px, y: py, z: pz };
       const vel = { x: vx, y: vy, z: vz };
@@ -232,7 +253,7 @@
       const up = { x: ux, y: uy, z: uz };
       const attrs = make3DAttributes(pos, vel, fwd, up);
       try {
-        checkFmodResult(studio.setListenerAttributes(0, attrs, null), "setListenerAttributes");
+        checkFmodResult(studio.setListenerAttributes(0, attrs, vec(ax, ay, az)), "setListenerAttributes");
       } catch (e) {
         console.warn("[LearnOpenglFmod] setListener", e);
       }
@@ -262,7 +283,7 @@
      * @param {number} y
      * @param {number} z  already converted to FMOD space from Rust
      */
-    play3d(soundKey, x, y, z, playerStep) {
+    play3d(soundKey, x, y, z, playerStep, launchSeconds, fadeSeconds, offsetMs, minDistance) {
       if (!studio) return;
       const desc = descriptions.get(soundKey);
       if (!desc) {
@@ -286,8 +307,25 @@
           "player footstep priority"
         );
       }
-      checkFmodResult(inst.start(), "play3d");
-      inst.release();
+      if (launchSeconds > 0) {
+        const FMOD = globalThis.__LearnOpenglFmodFMOD;
+        checkFmodResult(
+          inst.setProperty(FMOD.STUDIO_EVENT_PROPERTY_SCHEDULE_DELAY, 0),
+          "launch schedule delay"
+        );
+        checkFmodResult(inst.setTimelinePosition(offsetMs), "launch seek");
+        checkFmodResult(
+          inst.setProperty(FMOD.STUDIO_EVENT_PROPERTY_MINIMUM_DISTANCE, minDistance),
+          "launch minimum distance"
+        );
+      }
+      const result = inst.start();
+      checkFmodResult(result, "play3d");
+      if (result === 0 && launchSeconds > 0) {
+        launches.set(inst, { end: performance.now() + launchSeconds * 1000, fadeMs: fadeSeconds * 1000 });
+      } else {
+        inst.release();
+      }
     },
 
     /**
