@@ -41,6 +41,7 @@ impl AnimatedModelResources {
         assets: &'a crate::world::WorldAssets,
         alignment: usize,
         alpha: f32,
+        selection_pulse: f32,
         out: &mut Vec<AnimatedBatch<'a>>,
     ) {
         out.clear();
@@ -69,7 +70,10 @@ impl AnimatedModelResources {
             let curr = em.transforms.get(id).unwrap();
             let prev = em.prev_transforms.get(id).unwrap();
 
-            let instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+            let mut instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+            if em.selected.contains(&id) {
+                instance.selection_pulse = selection_pulse;
+            }
 
             queue.write_buffer(
                 &self.instance_buffer,

@@ -14,6 +14,8 @@ mod items;
 mod lights;
 mod macros;
 mod mesh_cap;
+#[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+mod transform_gizmo;
 mod movement_system;
 mod particles;
 mod ribbon_trails;

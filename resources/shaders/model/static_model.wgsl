@@ -26,6 +26,7 @@ struct VertexInput {
 }
 
 struct VertexOutput {
+	@location(5) @interpolate(flat) selection_pulse: f32,
 	@builtin(position) clip_position: vec4<f32>,
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec4<f32>,
@@ -34,6 +35,7 @@ struct VertexOutput {
 }
 
 struct InstanceInput {
+	@location(11) selection_pulse: f32,
 	@location(5) mm0: vec4<f32>,
 	@location(6) mm1: vec4<f32>,
 	@location(7) mm2: vec4<f32>,
@@ -73,6 +75,7 @@ fn vs_main(
 	out.normal = vec4<f32>(world_normal, 0.0);
 	out.clip_position = camera.view_proj * world_pos;
 	out.uv = model.uv;
+	out.selection_pulse = instance.selection_pulse;
 	out.emissive_strength = instance.emissive_strength;
 
 	return out;
@@ -100,7 +103,7 @@ fn shade_model(in: VertexOutput) -> vec4<f32> {
 	let bias = max(camera.cascade_bias.w * (1.0 - dot(dir_light.direction.xyz, norm)), 0.0005);
 	let s = shadow_visibility(in.world_position.xyz, 1.0 / in.clip_position.w, bias, true);
 	let visibility = ambient_visibility(in.clip_position, norm);
-	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s);
+	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s, in.selection_pulse);
 	// Use bright parts of the diffuse map as the emission mask. Emission
 	// bypasses shadows and AO but still feeds fog and HDR bloom.
 	let emission = in.emissive_strength * tex_sample.rgb * tex_sample.rgb;

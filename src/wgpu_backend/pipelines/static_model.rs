@@ -37,6 +37,7 @@ impl StaticModelResources {
         lights: &crate::lights::Lights,
         render_gizmos: bool,
         alpha: f32,
+        selection_pulse: f32,
         scratch: &mut Vec<InstanceUniform>,
         out: &mut Vec<StaticBatch<'a>>,
         shadows: &[PointShadow],
@@ -78,6 +79,9 @@ impl StaticModelResources {
                     instance.bend = [bend.x, bend.y, plant.base_y];
                 }
                 instance.emissive_strength = asset.emissive_strength;
+                if id.is_some_and(|id| em.selected.contains(&id)) {
+                    instance.selection_pulse = selection_pulse;
+                }
                 if let Some(id) = id.filter(|_| asset.emissive_strength > 0.0) {
                     if let Some(light) = em.point_lights.get(id) {
                         instance.emissive_strength *=

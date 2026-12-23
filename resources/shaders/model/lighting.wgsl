@@ -17,7 +17,7 @@ fn highlight(normal: vec3<f32>, view: vec3<f32>, light: vec3<f32>, gloss: f32) -
 }
 
 fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<f32>,
-                 visibility: f32, shadow_factor: f32) -> vec3<f32> {
+                 visibility: f32, shadow_factor: f32, selection_pulse: f32) -> vec3<f32> {
     let surface = textureSampleLevel(t_surface, s_diffuse, uv, 0.0).rg;
     // Preserve the matte fallback (nonmetal, fully rough) at every slider setting.
     let matte = surface.r == 0.0 && surface.g == 1.0;
@@ -53,7 +53,13 @@ fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<
         specular += irradiance * highlight(normal, view, direction, gloss);
     }
     let diffuse = ambient_light(normal) * visibility + direct + local;
-    return diffuse * base + specular * reflectance;
+    var color = diffuse * base + specular * reflectance;
+    if selection_pulse > 0.0 {
+        let rim = 1.0 - clamp(dot(normal, view), 0.0, 1.0);
+        let fresnel = 0.1 + rim * rim * rim;
+        color += fresnel * vec3<f32>(2.0, 0.0, 3.5) * selection_pulse;
+    }
+    return color;
 }
 
 fn ambient_visibility(position: vec4<f32>, normal: vec3<f32>) -> f32 {

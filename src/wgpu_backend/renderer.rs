@@ -503,6 +503,8 @@ impl Renderer {
         let mut animated_batches: Vec<AnimatedBatch<'_>> = Vec::new();
 
         let mut casters = Default::default();
+        // Keep the original OpenGL selection pulse in sync across both model pipelines.
+        let selection_pulse = (0.875 + 0.125 * (lights.elapsed_seconds * 6.0).sin()).powi(3) as f32;
         self.static_model.prepare(
             &self.queue,
             em,
@@ -510,6 +512,7 @@ impl Renderer {
             lights,
             self.render_gizmos,
             alpha,
+            selection_pulse,
             &mut self.world_draws.static_scratch,
             &mut static_batches,
             points,
@@ -521,6 +524,7 @@ impl Renderer {
             assets,
             self.alignment,
             alpha,
+            selection_pulse,
             &mut animated_batches,
         );
 

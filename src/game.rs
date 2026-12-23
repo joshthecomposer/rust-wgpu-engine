@@ -67,6 +67,8 @@ pub struct Game {
     title_menu: UiTree,
     #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
     imgui_manager: Option<ImguiManager>,
+    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+    transform_gizmo: Option<crate::transform_gizmo::TransformGizmo>,
     config: GameConfig,
     config_path: String,
     sound_config: SoundConfig,
@@ -117,6 +119,14 @@ impl Game {
                 )),
                 false => None,
             };
+
+        #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+        let transform_gizmo = imgui_manager.as_ref().map(|_| {
+            crate::transform_gizmo::TransformGizmo::new(
+                &renderer.device,
+                renderer.surface_view_format,
+            )
+        });
 
         // Custom RON UI.
         // TODO: portrait renderer aren't ported yyet
@@ -170,6 +180,8 @@ impl Game {
             title_menu,
             #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
             imgui_manager,
+            #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+            transform_gizmo,
             config,
             config_path: "config/game_config.json".to_string(),
             sound_config,
@@ -501,11 +513,30 @@ impl Game {
         self.phase != GamePhase::Title && !self.paused
     }
 
+    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+    fn editor_active(&self) -> bool {
+        self.is_playing() && self.world.camera.move_state == CameraState::Locked
+    }
+
+    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+    fn editor_size(&self) -> glam::Vec2 {
+        glam::vec2(
+            self.platform.fb_width as f32,
+            self.platform.fb_height as f32,
+        )
+    }
+
     pub fn handle_window_event(&mut self, event: &WindowEvent) {
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
         if UI_ENABLED && self.phase != GamePhase::Title {
             if let Some(imgui_manager) = &mut self.imgui_manager {
                 imgui_manager.handle_imgui_event(event);
+            }
+        }
+        #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+        if !self.editor_active() || matches!(event, WindowEvent::Focused(false)) {
+            if let Some(gizmo) = &mut self.transform_gizmo {
+                gizmo.release();
             }
         }
         match event {
@@ -550,6 +581,10 @@ impl Game {
                     self.world.camera.process_mouse_input_movement(*position);
                 }
                 self.input.mouse_pos_current = glam::vec2(position.x as f32, position.y as f32);
+                #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+                if let Some(gizmo) = &mut self.transform_gizmo {
+                    gizmo.move_cursor(&mut self.world.ecs, self.input.mouse_pos_current);
+                }
             }
 
             WindowEvent::MouseInput { state, button, .. } if !self.is_playing() => {
@@ -564,21 +599,51 @@ impl Game {
                 #[cfg(not(all(feature = "editor_ui", not(target_arch = "wasm32"))))]
                 let mouse_captured_by_imgui = false;
 
-                if !mouse_captured_by_imgui {
-                    let fb = glam::vec2(
-                        self.platform.fb_width as f32,
-                        self.platform.fb_height as f32,
-                    );
-                    input::handle_mouse_input(
-                        *button,
-                        *state,
-                        fb,
-                        &self.world.camera,
-                        &mut self.world.ecs,
-                        &mut self.input,
-                        &mut self.physics,
-                    );
+                // Always clear held buttons, even when the cursor crossed a UI
+                // window or the camera changed modes during the press.
+                if *state == ElementState::Released {
+                    self.input.set_mouse_button(*button, *state);
+                    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+                    if *button == winit::event::MouseButton::Left {
+                        if let Some(gizmo) = &mut self.transform_gizmo {
+                            gizmo.release();
+                        }
+                    }
+                    return;
                 }
+                if mouse_captured_by_imgui {
+                    return;
+                }
+
+                if *button == winit::event::MouseButton::Left {
+                    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+                    if self.editor_active() {
+                        let size = self.editor_size();
+                        if let Some(gizmo) = &mut self.transform_gizmo {
+                            // The viewport owns this press even if it hits empty space.
+                            // Never publish it to the player's combat input.
+                            if !gizmo.begin(
+                                &self.world.ecs,
+                                &self.world.camera,
+                                size,
+                                self.input.mouse_pos_current,
+                            ) {
+                                input::select_at_cursor(
+                                    size,
+                                    &self.world.camera,
+                                    &mut self.world.ecs,
+                                    &mut self.input,
+                                    &mut self.physics,
+                                );
+                            }
+                            return;
+                        }
+                    }
+                    self.world
+                        .ecs
+                        .empty_selected_and_reset_bodies(&mut self.physics);
+                }
+                self.input.set_mouse_button(*button, *state);
             }
 
             WindowEvent::KeyboardInput {
@@ -854,6 +919,30 @@ impl Game {
         }
 
         #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+        let gizmo = if self.editor_active() {
+            let size = self.editor_size();
+            let captured = self
+                .imgui_manager
+                .as_ref()
+                .is_some_and(|m| m.imgui.io().want_capture_mouse);
+            self.transform_gizmo.as_mut().map(|gizmo| {
+                gizmo.prepare(
+                    &self.world.ecs,
+                    &self.world.camera,
+                    size,
+                    (!captured).then_some(self.input.mouse_pos_current),
+                    &self.renderer.queue,
+                );
+                gizmo
+            })
+        } else {
+            if let Some(gizmo) = &mut self.transform_gizmo {
+                gizmo.release();
+            }
+            None
+        };
+
+        #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
         let prepared_imgui = if let Some(imgui_manager) = &mut self.imgui_manager {
             imgui_manager.prepare_render(
                 self.platform.fb_width as f32,
@@ -881,49 +970,6 @@ impl Game {
         self.config.fog = self.world.lights.night_fog;
         self.config.day_fog = self.world.lights.day_fog;
         let custom_ui = &self.custom_ui_renderer;
-
-        #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
-        if let Some(prepared_imgui) = prepared_imgui {
-            self.renderer.render_world_with_overlay(
-                &self.world.camera,
-                &self.world.ecs,
-                &self.assets,
-                self.time.alpha,
-                &self.world.lights,
-                &mut self.world.particles,
-                Some(
-                    |_device: &wgpu::Device,
-                     _queue: &wgpu::Queue,
-                     encoder: &mut wgpu::CommandEncoder,
-                     surface_view: &wgpu::TextureView| {
-                        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("ui overlay pass"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: surface_view,
-                                resolve_target: None,
-                                depth_slice: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Load,
-                                    store: wgpu::StoreOp::Store,
-                                },
-                            })],
-                            depth_stencil_attachment: None,
-                            occlusion_query_set: None,
-                            timestamp_writes: None,
-                            multiview_mask: None,
-                        });
-
-                        // Custom RON UI first, then imgui on top of it.
-                        custom_ui.render(&mut rpass);
-
-                        if let Err(err) = prepared_imgui.render(&mut rpass) {
-                            eprintln!("imgui render failed: {err}");
-                        }
-                    },
-                ),
-            );
-            return;
-        }
 
         self.renderer.render_world_with_overlay(
             &self.world.camera,
@@ -954,7 +1000,17 @@ impl Game {
                         multiview_mask: None,
                     });
 
+                    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+                    if let Some(gizmo) = gizmo {
+                        gizmo.draw(&mut rpass);
+                    }
                     custom_ui.render(&mut rpass);
+                    #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+                    if let Some(prepared_imgui) = prepared_imgui {
+                        if let Err(err) = prepared_imgui.render(&mut rpass) {
+                            eprintln!("imgui render failed: {err}");
+                        }
+                    }
                 },
             ),
         );

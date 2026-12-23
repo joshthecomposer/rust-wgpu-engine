@@ -31,6 +31,7 @@ struct VertexInput {
 }
 
 struct VertexOutput {
+	@location(5) @interpolate(flat) selection_pulse: f32,
 	@builtin(position) clip_position: vec4<f32>,
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec4<f32>,
@@ -39,6 +40,7 @@ struct VertexOutput {
 }
 
 struct InstanceInput {
+	@location(11) selection_pulse: f32,
 	@location(5) mm0: vec4<f32>,
 	@location(6) mm1: vec4<f32>,
 	@location(7) mm2: vec4<f32>,
@@ -119,6 +121,7 @@ fn vs_main(model: VertexInput, instance: InstanceInput ) -> VertexOutput {
 	out.normal = vec4<f32>(world_normal, 0.0);
 	out.clip_position = camera.view_proj * world_pos;
 	out.uv = model.uv;
+	out.selection_pulse = instance.selection_pulse;
 	// mesh_slice reserves -2 in the last unused bone slot for cut faces.
 	out.cut_surface = select(0u, 1u, model.bone_ids.w == -2);
 	return out;
@@ -151,7 +154,7 @@ fn shade_model(in: VertexOutput) -> vec4<f32> {
 	let bias = max(camera.cascade_bias.w * (1.0 - dot(dir_light.direction.xyz, norm)), 0.0005);
 	let s = shadow_visibility(in.world_position.xyz, 1.0 / in.clip_position.w, bias, true);
 	let visibility = ambient_visibility(in.clip_position, norm);
-	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s);
+	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s, in.selection_pulse);
 	return vec4<f32>(lit, tex_sample.a);
 
 }

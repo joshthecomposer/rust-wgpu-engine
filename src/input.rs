@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 use std::collections::HashSet;
 
-use glam::{vec4, Vec2, Vec3, Vec4Swizzles};
+use glam::{Vec2, Vec3};
 
 use rapier3d::prelude::*;
 use winit::{
@@ -12,7 +12,6 @@ use winit::{
 use crate::{
     camera::Camera,
     entity_manager::EntityManager,
-    enums_types::CameraState,
     physics::PhysicsState,
     util::constants::{BASIC, DEFENSIVE, EVADE, GROUP_TERRAIN, SKILL1, SKILL2, ULTIMATE},
 };
@@ -191,103 +190,68 @@ pub fn handle_keyboard_input(key: KeyCode, action: ElementState, input_state: &m
     }
 }
 
-// pub fn handle_mouse_motion() {}
-
-pub fn handle_mouse_input(
-    button: MouseButton,
-    action: ElementState,
+#[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+pub fn select_at_cursor(
     screen_size: Vec2,
     camera: &Camera,
     em: &mut EntityManager,
-    input_state: &mut InputState,
+    input: &mut InputState,
     physics: &mut PhysicsState,
 ) {
-    input_state.set_mouse_button(button, action);
-    let cursor_pos = input_state.mouse_pos_current;
-    let pressed_keys = &input_state.keys_current;
-    match action {
-        ElementState::Pressed => {
-            if button == MouseButton::Left {
-                if !pressed_keys.contains(&KeyCode::ShiftLeft) {
-                    em.empty_selected_and_reset_bodies(physics);
-                }
+    if screen_size.min_element() <= 0.0 {
+        return;
+    }
+    if !input.shift_is_down() {
+        em.empty_selected_and_reset_bodies(physics);
+    }
+    let Some(query) = physics.query_pipeline.as_ref() else {
+        return;
+    };
 
-                if camera.move_state != CameraState::Locked {
-                    em.empty_selected_and_reset_bodies(physics);
-                    return;
-                }
-
-                let (ray_origin, ray_dir) = mouse_ray_from_screen(cursor_pos, screen_size, camera);
-
-                let ray = Ray::new(
-                    point![ray_origin.x, ray_origin.y, ray_origin.z],
-                    vector![ray_dir.x, ray_dir.y, ray_dir.z],
-                );
-                let query_pipeline = &physics.query_pipeline.as_ref().unwrap();
-                let colliders = &physics.collider_set;
-                let bodies = &physics.rigid_body_set;
-
-                let max_toi = 1000.0;
-                let solid = true;
-
-                if let Some((handle, toi)) = query_pipeline.cast_ray(
-                    bodies,
-                    colliders,
-                    &ray,
-                    max_toi,
-                    solid,
-                    InteractionGroups::all().into(),
-                ) {
-                    if let Some(&entity_id) = em.collider_to_entity.get(&handle) {
-                        em.selected.push(entity_id);
-                        let ph = em.physics_handles.get_mut(entity_id).unwrap();
-                        let rb = physics.rigid_body_set.get_mut(ph.rigid_body).unwrap();
-                        if rb.body_type() != RigidBodyType::KinematicPositionBased {
-                            rb.set_body_type(RigidBodyType::KinematicPositionBased, false);
-                        }
-                        return;
-                    }
-
-                    let collider = physics.collider_set.get(handle).unwrap();
-                    let groups = collider.collision_groups();
-
-                    if groups.memberships & GROUP_TERRAIN.into() != 0.into() {
-                        if !input_state.ray_just_hit {
-                            let hit_point = ray.point_at(toi);
-                            input_state.ray_pos = hit_point.into();
-                            println!("HIT THE TERRAIN AT: {:?}", hit_point);
-                            input_state.ray_just_hit = true;
-                            return;
-                        }
-                    }
-                }
-            }
+    let (origin, direction) = mouse_ray_from_screen(input.mouse_pos_current, screen_size, camera);
+    let ray = Ray::new(origin.into(), direction.into());
+    // Temporary combat volumes and other unmapped colliders must not
+    // intercept editor picks. Mapped sensors are valid selectable models.
+    let selectable = |handle: ColliderHandle, collider: &Collider| {
+        em.collider_to_entity.contains_key(&handle)
+            || collider.collision_groups().memberships == GROUP_TERRAIN.into()
+    };
+    let Some((handle, toi)) = query.cast_ray(
+        &physics.rigid_body_set,
+        &physics.collider_set,
+        &ray,
+        camera.z_far,
+        true,
+        QueryFilter::default().predicate(&selectable),
+    ) else {
+        return;
+    };
+    if let Some(&id) = em.collider_to_entity.get(&handle) {
+        if !em.selected.contains(&id) {
+            em.selected.push(id);
         }
-        ElementState::Released => {}
+        if let Some(body) = em
+            .physics_handles
+            .get(id)
+            .and_then(|ph| physics.rigid_body_set.get_mut(ph.rigid_body))
+        {
+            body.set_body_type(RigidBodyType::KinematicPositionBased, false);
+        }
+    } else {
+        input.ray_pos = ray.point_at(toi).into();
+        input.ray_just_hit = true;
     }
 }
 
 pub fn mouse_ray_from_screen(mouse_pos: Vec2, screen_size: Vec2, camera: &Camera) -> (Vec3, Vec3) {
-    let (mouse_x, mouse_y) = (mouse_pos.x, mouse_pos.y);
-    let (screen_w, screen_h) = (screen_size.x, screen_size.y);
-
-    // NDC x/y; z spans the WebGPU/Vulkan depth range [0, 1] (perspective_rh).
-    let x = (2.0 * mouse_x) / screen_w - 1.0;
-    let y = 1.0 - (2.0 * mouse_y) / screen_h;
-
-    let inv_proj = camera.projection.inverse();
-    let inv_view = camera.view.inverse();
-
-    let clip_near = inv_proj * vec4(x, y, 0.0, 1.0);
-    let clip_far = inv_proj * vec4(x, y, 1.0, 1.0);
-    let eye_near = vec4(clip_near.x / clip_near.w, clip_near.y / clip_near.w, clip_near.z / clip_near.w, 1.0);
-    let eye_far = vec4(clip_far.x / clip_far.w, clip_far.y / clip_far.w, clip_far.z / clip_far.w, 1.0);
-    let ray_eye = eye_far - eye_near;
-
-    let ray_world = (inv_view * vec4(ray_eye.x, ray_eye.y, ray_eye.z, 0.0)).xyz().normalize();
-    let camera_pos = camera.position;
-
-    (camera_pos, ray_world)
+    // Use the interpolated view for both the origin and direction.
+    let ndc = (mouse_pos / screen_size * 2.0 - Vec2::ONE) * Vec2::new(1.0, -1.0);
+    let view_point = camera.projection.inverse().project_point3(ndc.extend(0.0));
+    let world = camera.view.inverse();
+    (
+        world.w_axis.truncate(),
+        world.transform_vector3(view_point).normalize(),
+    )
 }
 
 // fn ray_hits_cylinder(
