@@ -227,6 +227,9 @@ fn eye_disk(ray: vec3<f32>, eye: vec4<f32>) -> vec4<f32> {
 	if (dir_light.eye_color.w == 0.0) {
 		return emissive_disk(ray, delta / dist, radius, color, brightness, 0.25 * brightness, 0.65);
 	}
+	if (radius <= 0.0) {
+		return vec4<f32>(0.0);
+	}
 	// Smooth spill on the face, with no opaque core or hard boundary.
 	let offset = length(ray - delta / dist) / radius;
 	let strength = select(1.0, 0.35, dir_light.eye_color.w == 1.0);
@@ -257,10 +260,14 @@ fn palm_spill(position: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
+	// Disk antialiasing uses fwidth. Evaluate both eyes in uniform control
+	// flow, before the surface-specific returns and alpha discard in shade_model.
+	let ray = normalize(in.world_position.xyz - camera.eye_start.xyz);
+	let left = eye_disk(ray, in.left_eye);
+	let right = eye_disk(ray, in.right_eye);
 	let fog = world_fog(in.world_position.xyz);
 	if (in.surface_kind == SURFACE_EYE || in.surface_kind == SURFACE_PALM) {
-		let view = normalize(camera.eye_start.xyz - in.world_position.xyz);
-		let facing = saturate(dot(normalize(in.normal.xyz), view));
+		let facing = saturate(dot(normalize(in.normal.xyz), -ray));
 		let palm = in.surface_kind == SURFACE_PALM;
 		let color = select(dir_light.eye_color.rgb, in.palm_color, palm);
 		let params = select(dir_light.eye_params.xy, dir_light.palm_params.xy, palm);
@@ -277,9 +284,6 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
 	}
 
 	if (in.left_eye.w > 0.0) {
-		let ray = normalize(in.world_position.xyz - camera.eye_start.xyz);
-		let left = eye_disk(ray, in.left_eye);
-		let right = eye_disk(ray, in.right_eye);
 		// Keep the projected disks on the face, behind any intervening geometry.
 		let face = (1.0 - smoothstep(-0.65, -0.45, in.bind_position.z))
 			* (1.0 - smoothstep(0.45, 0.75, abs(in.bind_position.y - 16.465)));

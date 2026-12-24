@@ -113,8 +113,8 @@ $assetManifest = Get-ChildItem -Path $distDir -Recurse -File |
     Where-Object {
         $_.Name -notin @(
             "index.html",
-            "learn_opengl_rs.js",
-            "learn_opengl_rs_bg.wasm",
+            "learn_wgpu_rs.js",
+            "learn_wgpu_rs_bg.wasm",
             "asset-manifest.json",
             "game_fmod_bridge.js"
         )
