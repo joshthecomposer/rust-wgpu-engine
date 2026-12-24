@@ -1,3 +1,4 @@
+use crate::particles::mist::{GroundMist, SIZE};
 use crate::{camera::CameraUniform, config::game_config::FogConfig};
 use rand::{RngCore, SeedableRng};
 use wgpu::util::DeviceExt;
@@ -8,6 +9,7 @@ struct TemporalParams {
     previous_view_proj: [[f32; 4]; 4],
     previous_eye_start: glam::Vec4,
     jitter_weight: glam::Vec4,
+    mist_map: glam::Vec4,
 }
 
 // Eight stratified positions, centered on the cell over a full cycle.
@@ -23,6 +25,7 @@ const JITTER: [[u8; 3]; 8] = [
 ];
 
 pub struct Volumetrics {
+    mist: wgpu::Texture,
     noise: wgpu::TextureView,
     pipeline: wgpu::ComputePipeline,
     bindings: [wgpu::BindGroup; 2],
@@ -166,6 +169,21 @@ impl Volumetrics {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let mist = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Rolling mist density and ground height"),
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mist_view = mist.create_view(&Default::default());
         let bindings = std::array::from_fn(|i| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Volumetric fog inputs and volume"),
@@ -208,6 +226,10 @@ impl Volumetrics {
                         resource: lights.as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(&mist_view),
+                    },
+                    wgpu::BindGroupEntry {
                         binding: 15,
                         resource: wgpu::BindingResource::TextureView(&shadow.point_view),
                     },
@@ -223,6 +245,7 @@ impl Volumetrics {
             })
         });
         Self {
+            mist,
             noise,
             pipeline,
             bindings,
@@ -240,10 +263,23 @@ impl Volumetrics {
         encoder: &mut wgpu::CommandEncoder,
         queue: &wgpu::Queue,
         camera: &CameraUniform,
+        mist: &GroundMist,
     ) {
         if camera.fog_height.w <= 0.0 {
             self.previous = None;
             return;
+        }
+        if camera.fog_params.z > 0.0 {
+            queue.write_texture(
+                self.mist.as_image_copy(),
+                bytemuck::cast_slice(&mist.pixels),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(SIZE * 2),
+                    rows_per_image: None,
+                },
+                self.mist.size(),
+            );
         }
         let history = self.previous.filter(|old| {
             old.fog_height.w == camera.fog_height.w
@@ -268,6 +304,12 @@ impl Volumetrics {
         };
         let [x, y, z] = JITTER[self.frame].map(|n| (n as f32 + 0.5) / 8.0);
         let params = TemporalParams {
+            mist_map: glam::vec4(
+                mist.origin.x,
+                mist.origin.y,
+                crate::terrain::HEIGHT_RANGE,
+                1.0 / SIZE as f32,
+            ),
             previous_view_proj: previous.view_proj,
             previous_eye_start: previous.eye_start,
             jitter_weight: glam::vec4(x, y, z, 1.0 - 1.0 / self.history_frames as f32),

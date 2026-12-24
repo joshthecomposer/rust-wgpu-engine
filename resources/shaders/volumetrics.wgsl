@@ -10,12 +10,29 @@ struct TemporalParams {
     previous_view_proj: mat4x4<f32>,
     previous_eye_start: vec4<f32>,
     jitter_weight: vec4<f32>,
+    mist_map: vec4<f32>, // XZ origin, terrain height range, inverse map width
 }
 @group(0) @binding(5) var<uniform> temporal: TemporalParams;
 @group(0) @binding(6) var noise_lattice: texture_3d<f32>;
 @group(0) @binding(7) var noise_sampler: sampler;
 @group(0) @binding(8) var<uniform> lights: DirLightUniform;
 @group(0) @binding(9) var output_history: texture_storage_3d<rgba8snorm, write>;
+
+@group(0) @binding(10) var mist_map: texture_2d<f32>;
+
+// Expand the moving density footprints vertically inside the lighting grid.
+// Surface depth then clips each bank through the normal fog lookup.
+fn rolling_mist(center: vec3<f32>, thickness: f32, span: f32) -> f32 {
+    if camera.fog_params.z <= 0.0 { return 0.0; }
+    let map = temporal.mist_map;
+    let uv = (center.xz - map.xy + 0.5) * map.w;
+    let field = textureSampleLevel(mist_map, history_sampler, uv, 0.0).rg;
+    let ground = (field.g - 0.5) * map.z;
+    let height = (center.y - ground - camera.mist.y) / thickness;
+    let profile = 1.0 - smoothstep(0.0, 0.8 + field.r * 0.6, height);
+    let fade = 1.0 - smoothstep(0.75, 1.0, span / camera.fog_height.w);
+    return camera.fog_params.z * field.r * profile * fade;
+}
 
 // Cull once per column against the finite fog ray. Only intersecting lights
 // need distance checks in the 96-step integration loop.
@@ -131,7 +148,9 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
         let thickness = camera.mist.z * max(0.25, 1.0 + camera.fog_noise.w * (density - 1.0));
         let height = (center.y - camera.mist.y) / thickness;
         let mist = camera.mist.x * (1.0 - smoothstep(0.0, 1.0, height));
-        let extinction = (base + mist * step_length) * density;
+        let rolling = rolling_mist(center, thickness, span);
+        let extinction = (base + mist * step_length) * density
+            + rolling * step_length * mix(1.0, density, 0.65);
         let next_transmission = transmission * exp(-extinction);
         var incident = halo + point_scattering(center, mask);
         var lit = -1.0;

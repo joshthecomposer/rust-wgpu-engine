@@ -219,7 +219,7 @@ impl Lights {
         let displacement = fog.wind_velocity() * dt;
         self.wind_offset = (self.wind_offset + displacement)
             .rem_euclid(glam::Vec2::splat(64.0));
-        let travel = displacement * fog.noise_scale.max(0.001);
+        let travel = fog.fog_velocity() * dt * fog.noise_scale.max(0.001);
         let detail = (travel + travel.perp() * fog.turbulence.clamp(0.0, 1.0)) * 3.0;
         let step = glam::vec4(travel.x, travel.y, detail.x, detail.y);
         self.fog_offsets = (self.fog_offsets + step)

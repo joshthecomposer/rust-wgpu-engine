@@ -97,7 +97,7 @@ impl CameraUniform {
         self.fog_params = glam::vec4(
             fog.noise_contrast.clamp(0.1, 6.0),
             fog.ambient_shadow_strength.clamp(0.0, 1.0),
-            0.0,
+            fog.rolling_density.max(0.0),
             0.0,
         );
         self.mist = glam::vec4(
@@ -111,7 +111,7 @@ impl CameraUniform {
                 || self.fog_params.y > 0.0
                 || self.fog_noise.x > 0.0
                 || (has_points && self.mist.w > 0.0));
-        if !needs_volume && self.mist.x == 0.0 {
+        if !needs_volume && self.mist.x == 0.0 && self.fog_params.z == 0.0 {
             self.fog_height.w = 0.0;
         }
 

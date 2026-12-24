@@ -51,6 +51,7 @@ pub struct WorldAssets {
     model_ids: HashMap<String, ModelId>,
     models: Vec<ModelAsset>,
     pub terrain: ModelId,
+    pub terrain_heights: image::GrayImage,
     pub terrain_colliders: Vec<Collider>,
 }
 
@@ -166,7 +167,7 @@ impl WorldAssets {
             .expect("Failed to load terrain image")
             .to_luma8();
         let (width, height) = img.dimensions();
-        let terrain = Terrain::from_height_map(2.5, width, height, &img).into_model(ctx);
+        let terrain = Terrain::from_height_map(terrain::HEIGHT_RANGE, width, height, &img).into_model(ctx);
         let terrain_colliders = terrain::build_terrain_colliders(&terrain, width, height, 128, 128);
         let id = ModelId(models.len());
         models.push(ModelAsset {
@@ -181,6 +182,7 @@ impl WorldAssets {
             models,
             model_ids,
             terrain: id,
+            terrain_heights: img,
             terrain_colliders,
             grass_parts,
         }

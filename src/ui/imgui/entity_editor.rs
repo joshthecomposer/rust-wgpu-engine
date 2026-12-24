@@ -82,6 +82,7 @@ impl EntityEditor {
             fog.wind_enabled = true;
             fog.wind_direction = glam::vec2(1.0, 0.5);
             fog.wind_speed = 4.0;
+            fog.drift_fraction = 1.0;
             fog.noise_scale = 0.18;
             fog.noise_strength = 1.0;
             fog.noise_contrast = 3.0;
@@ -102,6 +103,7 @@ impl EntityEditor {
         }
         changed |= ui.checkbox("Animate fog", &mut fog.wind_enabled);
         changed |= ui.slider("Wind speed", 0.0, 60.0, &mut fog.wind_speed);
+        changed |= ui.slider("Fog wind fraction", 0.0, 1.0, &mut fog.drift_fraction);
         changed |= ui.slider("Wind X", -1.0, 1.0, &mut fog.wind_direction.x);
         changed |= ui.slider("Wind Z", -1.0, 1.0, &mut fog.wind_direction.y);
         changed |= ui.slider("Noise strength", 0.0, 1.0, &mut fog.noise_strength);
@@ -109,15 +111,17 @@ impl EntityEditor {
         changed |= ui.slider("Noise scale", 0.01, 0.5, &mut fog.noise_scale);
         changed |= ui.slider("Detail strength", 0.0, 1.0, &mut fog.detail_strength);
         changed |= ui.slider("Turbulence", 0.0, 1.0, &mut fog.turbulence);
-        if !fog.wind_enabled || fog.wind_speed <= 0.0 || fog.wind_direction == glam::Vec2::ZERO {
+        let speed = fog.fog_velocity().length();
+        if speed == 0.0 {
             ui.text("Wind stopped");
-        } else if fog.noise_strength <= 0.0 || (fog.density <= 0.0 && fog.mist_density <= 0.0) {
-            ui.text_wrapped("Motion needs noise strength and either fog or mist density.");
+        } else if fog.rolling_density <= 0.0
+            && (fog.noise_strength <= 0.0 || (fog.density <= 0.0 && fog.mist_density <= 0.0))
+        {
+            ui.text_wrapped("Raise rolling bank density or enable noise on fog or mist.");
         } else {
             ui.text(format!(
-                "Drift X {:.2}  Z {:.2}  |  {:.2} s per noise cell",
-                lights.fog_offsets.x, lights.fog_offsets.y,
-                1.0 / (fog.wind_speed * fog.noise_scale.max(0.001))
+                "Drift {speed:.2} m/s  |  {:.2} s per noise cell",
+                1.0 / (speed * fog.noise_scale.max(0.001))
             ));
         }
         ui.separator();
@@ -140,6 +144,7 @@ impl EntityEditor {
         changed |= ui.slider("Light shaft anisotropy", 0.0, 0.9, &mut fog.shaft_anisotropy);
         ui.separator();
         ui.text("Ground mist");
+        changed |= ui.slider("Rolling bank density", 0.0, 0.2, &mut fog.rolling_density);
         changed |= ui.slider("Mist density", 0.0, 0.2, &mut fog.mist_density);
         changed |= ui.slider("Mist elevation", -20.0, 30.0, &mut fog.mist_elevation);
         changed |= ui.slider("Mist height", 0.1, 10.0, &mut fog.mist_height);

@@ -598,7 +598,7 @@ impl Renderer {
         }
 
         self.volumetrics
-            .integrate(&mut encoder, &self.queue, &camera_uniform);
+            .integrate(&mut encoder, &self.queue, &camera_uniform, &particles.mist);
         let camera_group = &self.camera.bind_group;
 
         // Reuse the scene's textured batches and bone offsets. The main pass

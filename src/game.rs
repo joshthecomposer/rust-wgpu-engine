@@ -775,6 +775,19 @@ impl Game {
         );
         if !self.paused {
             self.world.lights.advance_time(self.time.dt);
+            let lights = &self.world.lights;
+            let fog = if lights.is_day() {
+                lights.day_fog
+            } else {
+                lights.night_fog
+            };
+            self.world.particles.mist.update(
+                self.time.dt,
+                self.world.camera.position,
+                &self.world.ecs,
+                &self.assets.terrain_heights,
+                fog,
+            );
         }
         self.world.lights.update_uniforms();
         self.world.particles.update(

@@ -1,3 +1,5 @@
+pub mod mist;
+
 use glam::{vec3, Quat, Vec3, Vec4};
 use rand::{rng, Rng};
 
@@ -98,6 +100,7 @@ pub struct StagedEmitter {
 }
 
 pub struct ParticleSystem {
+    pub mist: mist::GroundMist,
     pub ribbons: RibbonTrails,
     pub emitters: Vec<Emitter>,
     // One slot per world placement. Keep completed bursts until the world resets.
@@ -114,6 +117,7 @@ impl ParticleSystem {
         let emitter_data = EmitterData::load_from_file(ed_file);
 
         Self {
+            mist: mist::GroundMist::default(),
             ribbons: RibbonTrails::new(),
             emitters: vec![],
             placed: vec![],

@@ -19,6 +19,8 @@ use crate::{
     },
 };
 
+pub const HEIGHT_RANGE: f32 = 2.5;
+
 pub struct Terrain {
     vertices: Vec<[f32; 3]>,
     indices: Vec<u32>,

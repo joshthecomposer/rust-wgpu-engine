@@ -110,6 +110,8 @@ pub struct FogConfig {
     pub wind_speed: f32,
     pub wind_enabled: bool,
     pub turbulence: f32,
+    pub rolling_density: f32,
+    pub drift_fraction: f32,
     pub mist_density: f32,
     pub mist_elevation: f32,
     pub mist_height: f32,
@@ -137,6 +139,8 @@ impl Default for FogConfig {
             wind_speed: 48.0,
             wind_enabled: true,
             turbulence: 0.3,
+            rolling_density: 0.0,
+            drift_fraction: 1.0,
             mist_density: 0.04,
             mist_elevation: 0.0,
             mist_height: 1.5,
@@ -145,6 +149,10 @@ impl Default for FogConfig {
 }
 
 impl FogConfig {
+    pub fn fog_velocity(&self) -> glam::Vec2 {
+        self.wind_velocity() * self.drift_fraction.clamp(0.0, 1.0)
+    }
+
     pub fn wind_velocity(&self) -> glam::Vec2 {
         if self.wind_enabled {
             self.wind_direction.normalize_or_zero() * self.wind_speed.max(0.0)
