@@ -6,6 +6,7 @@
         "shape": { "Box": { "half_extents": [16.0, 4.0, 16.0], "wrap_xz": true } },
         "prewarm": true,
         "turbulence": 0.055,
+        "wind_response": 1.0,
         "fade_in_seconds": 1.5,
         "near_fade_distance": 1.5,
         "edge_fade_fraction": 0.2

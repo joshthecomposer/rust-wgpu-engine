@@ -1,5 +1,6 @@
 #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
 use std::path::Path;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -140,6 +141,13 @@ impl Game {
         let mut font_system = FontSystem::new();
 
         let mut title_menu = load_view("resources/ui/title_menu.ron").expect("load title menu");
+        // Browser tabs are closed by the user, outside the game.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(menu) = title_menu.find_widget_mut("title_menu").and_then(|widget| {
+            widget.as_any_mut().downcast_mut::<crate::ui::game_new::widgets::Column>()
+        }) {
+            menu.children.retain(|child| !matches!(child.id(), Some("close_gap" | "btn_close_game")));
+        }
         title_menu.set_screen_size(platform.fb_width as f32, platform.fb_height as f32);
 
         let mut pause_menu = PauseMenuView::new(&mut font_system);
@@ -278,7 +286,7 @@ impl Game {
         self.game_hud.set_screen_size(width as f32, height as f32);
     }
 
-    pub fn tick(&mut self, now_seconds: f32) {
+    pub fn tick(&mut self, now_seconds: f32) -> ControlFlow<()> {
         self.time.begin_frame(now_seconds);
 
         // Web: winit doesn't deliver reliable `Resized` events for a CSS-sized
@@ -302,11 +310,15 @@ impl Game {
                 messages: &mut self.message_queue,
             };
             self.title_menu.update(&mut ctx);
-            let play = ctx.is_click_start()
-                && self
-                    .title_menu
-                    .find_widget_mut("btn_play")
-                    .is_some_and(|button| button.rect().contains(ctx.mouse_pos()));
+            let mut clicked = |id: &str| {
+                ctx.is_click_start()
+                    && self.title_menu.find_widget_mut(id)
+                        .is_some_and(|button| button.rect().contains(ctx.mouse_pos()))
+            };
+            if clicked("btn_close_game") {
+                return ControlFlow::Break(());
+            }
+            let play = clicked("btn_play");
             self.render();
             self.input.update_ui();
             if play {
@@ -314,7 +326,7 @@ impl Game {
                 self.input = InputState::new();
                 self.enter_world();
             }
-            return;
+            return ControlFlow::Continue(());
         }
 
         // Mouse lock / cursor mode
@@ -517,6 +529,7 @@ impl Game {
         }
 
         self.input.update_ui();
+        ControlFlow::Continue(())
     }
 
     pub fn is_playing(&self) -> bool {
@@ -773,14 +786,14 @@ impl Game {
             &self.physics,
             self.time.dt,
         );
+        let lights = &mut self.world.lights;
+        let fog = if lights.is_day() {
+            lights.day_fog
+        } else {
+            lights.night_fog
+        };
         if !self.paused {
-            self.world.lights.advance_time(self.time.dt);
-            let lights = &self.world.lights;
-            let fog = if lights.is_day() {
-                lights.day_fog
-            } else {
-                lights.night_fog
-            };
+            lights.advance_time(self.time.dt);
             self.world.particles.mist.update(
                 self.time.dt,
                 self.world.camera.position,
@@ -795,6 +808,11 @@ impl Game {
             &mut self.command_buffer,
             &self.world.ecs,
             self.world.camera.position,
+            if fog.wind_speed > 10.0 {
+                fog.wind_velocity()
+            } else {
+                glam::Vec2::ZERO
+            },
         );
 
         if UI_ENABLED {

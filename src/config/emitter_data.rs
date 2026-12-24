@@ -38,6 +38,7 @@ pub struct EmitterOptions {
     pub shape: SpawnShape,
     pub prewarm: bool,
     pub turbulence: f32,
+    pub wind_response: f32,
     pub fade_in_seconds: f32,
     pub near_fade_distance: f32,
     pub edge_fade_fraction: f32,

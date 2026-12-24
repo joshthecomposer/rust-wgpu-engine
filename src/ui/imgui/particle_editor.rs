@@ -78,6 +78,7 @@ fn emitter_options(ui: &Ui, options: &mut EmitterOptions) {
     }
     ui.checkbox("Prewarm continuous emission", &mut options.prewarm);
     ui.slider("Turbulence", 0.0, 2.0, &mut options.turbulence);
+    ui.slider("Wind response (above 10)", 0.0, 1.0, &mut options.wind_response);
     ui.slider("Fade in (seconds)", 0.0, 10.0, &mut options.fade_in_seconds);
     ui.slider(
         "Near fade distance",
