@@ -4,7 +4,7 @@ use imgui::{Condition, Ui};
 pub(super) fn draw(ui: &Ui, boss: &mut BossLighting) {
     ui.window("Boss Controls")
         .position([0.0, 390.0], Condition::FirstUseEver)
-        .size([365.0, 345.0], Condition::FirstUseEver)
+        .size([365.0, 435.0], Condition::FirstUseEver)
         .collapsed(true, Condition::FirstUseEver)
         .build(|| {
             let mut shape = boss.shape as usize;
@@ -26,8 +26,12 @@ pub(super) fn draw(ui: &Ui, boss: &mut BossLighting) {
             ui.slider("Eye radius", 0.02, 0.30, &mut boss.radius);
             ui.slider("Eye bloom", 0.0, 4.0, &mut boss.bloom);
             ui.separator();
+            ui.slider("Palm brightness", 0.0, 40.0, &mut boss.palm_brightness);
+            ui.slider("Palm bloom", 0.0, 6.0, &mut boss.palm_bloom);
+            ui.slider("Palm shafts", 0.0, 3.0, &mut boss.palm_shafts);
+            ui.separator();
             ui.slider("Directional light", 0.0, 1.0, &mut boss.directional);
-            ui.slider("Light shafts", 0.0, 3.0, &mut boss.shafts);
+            ui.slider("Eye shafts", 0.0, 3.0, &mut boss.shafts);
             ui.slider("Skin emission gain", 0.0, 4.0, &mut boss.skin_gain);
             if ui.button("Reset defaults") {
                 *boss = BossLighting::default();

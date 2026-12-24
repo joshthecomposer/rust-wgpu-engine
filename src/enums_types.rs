@@ -305,6 +305,7 @@ impl Default for EnemyController {
 
 #[derive(Clone, Debug, PartialEq, Hash, Eq, Deserialize, Serialize, Copy)]
 pub enum AnimationType {
+    Ascend,
     Bite,
     Lunge,
     Run,
@@ -337,6 +338,7 @@ impl Display for AnimationType {
             AnimationType::Bite => write!(f, "Bite"),
             AnimationType::Lunge => write!(f, "Lunge"),
             AnimationType::Idle => write!(f, "Idle"),
+            AnimationType::Ascend => write!(f, "Ascend"),
             AnimationType::Death => write!(f, "Death"),
             AnimationType::Dance => write!(f, "Dance"),
             AnimationType::Slash => write!(f, "Slash"),
@@ -367,6 +369,7 @@ impl AnimationType {
             "Bite" => Some(AnimationType::Bite),
             "Lunge" => Some(AnimationType::Lunge),
             "Idle" => Some(AnimationType::Idle),
+            "Ascend" => Some(AnimationType::Ascend),
             "Death" => Some(AnimationType::Death),
             "Dance" => Some(AnimationType::Dance),
             "Slash" => Some(AnimationType::Slash),

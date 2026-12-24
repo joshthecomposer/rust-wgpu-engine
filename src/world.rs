@@ -23,6 +23,7 @@ use crate::{
 pub struct ModelId(usize);
 
 pub struct AnimationTemplate {
+    pub palm_lights: Option<crate::wgpu_backend::pipelines::animated_model::PalmLights>,
     pub severed_model: Option<Model>,
     pub skeleton: Bone,
     pub animator: Animator,
@@ -98,6 +99,9 @@ impl WorldAssets {
                     animator.root_motion_state.root_bone = root.clone();
                 }
                 AnimationTemplate {
+                    palm_lights: (name == "Boss1").then(|| {
+                        crate::wgpu_backend::pipelines::animated_model::palm_lights(ctx.device, &library)
+                    }),
                     severed_model: None,
                     skeleton,
                     animator,

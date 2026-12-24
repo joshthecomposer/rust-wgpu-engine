@@ -150,11 +150,14 @@ impl EncounterIntro {
         self.wave_released
     }
 
-    pub fn pose_giant(&self, em: &mut crate::entity_manager::EntityManager) {
+    pub fn pose_giant(
+        &self,
+        em: &mut crate::entity_manager::EntityManager,
+        assets: &crate::world::WorldAssets,
+    ) {
         if let Some(id) = self.giant {
-            if self.sample.reach_elapsed > 0.0 && self.sample.reach_elapsed < giant_reach::DURATION
-            {
-                giant_reach::apply(em, id, self.sample.reach_elapsed);
+            if self.sample.reach_elapsed < giant_reach::DURATION {
+                giant_reach::apply(em, assets, id, self.sample.rise, self.sample.reach_elapsed);
             }
         }
     }

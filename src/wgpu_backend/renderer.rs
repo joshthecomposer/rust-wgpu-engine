@@ -477,6 +477,7 @@ impl Renderer {
         let boss = &lights.boss;
         lighting.eye_color = boss.color.extend(boss.shape as u8 as f32);
         lighting.eye_params = glam::vec4(boss.brightness, boss.bloom, boss.radius, boss.shafts);
+        lighting.palm_params = glam::vec4(boss.palm_brightness, boss.palm_bloom, 0.0, boss.palm_shafts);
         lighting.diffuse_sh = sky.diffuse_sh;
         let mut points = [PointShadow::default(); MAX_POINT_SHADOWS];
         let points = if lights.point_shadows {
@@ -519,11 +520,12 @@ impl Renderer {
             points,
             &mut casters,
         );
-        lighting.eye_direction_strength = self.animated_model.prepare(
+        self.animated_model.prepare(
             &self.queue,
             em,
             assets,
             boss,
+            &mut lighting,
             self.alignment,
             alpha,
             selection_pulse,

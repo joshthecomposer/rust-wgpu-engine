@@ -443,7 +443,7 @@ impl Game {
                 );
 
                 if let Some(intro) = &self.intro {
-                    intro.pose_giant(&mut self.world.ecs);
+                    intro.pose_giant(&mut self.world.ecs, &self.assets);
                 }
 
                 crate::state_machines::enemy::crawler::update(

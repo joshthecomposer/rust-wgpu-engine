@@ -118,6 +118,30 @@ fn shaft_phase(alignment: f32, g: f32) -> f32 {
     return (1.0 - g*g) / (12.566371 * pow(1.0 + g*g - 2.0*g*alignment, 1.5));
 }
 
+// Restrict each hue to rays near its own palm. Evaluate the eight angular
+// profiles once per column, then share the giant's shadow map along the ray.
+fn palm_scattering(ray: vec3<f32>, g: f32) -> vec3<f32> {
+    let params = lights.palm_params;
+    var sum = vec3<f32>(0.0);
+    if params.z <= 0.0 || params.w <= 0.0 || params.x <= 0.0 || camera.scattering.w <= 0.0 {
+        return sum;
+    }
+    for (var i = 0u; i < 8u; i++) {
+        let palm = lights.palm_centers[i];
+        let color = lights.palm_colors[i];
+        let delta = palm.xyz - camera.eye_start.xyz;
+        let depth = dot(delta, ray);
+        let offset = (delta - ray * depth) / params.z;
+        let d2 = dot(offset, offset);
+        if depth > 0.0 && d2 < 144.0 {
+            let phase = shaft_phase(clamp(depth / length(delta), 0.0, 1.0), g);
+            let reveal = palm_reveal(palm.w, color.w) * smoothstep(0.0, 30.0, palm.y);
+            sum += color.rgb * (reveal * phase * exp(-0.045 * d2));
+        }
+    }
+    return sum * (params.x * 0.01 * params.w * camera.scattering.w);
+}
+
 // Each thread marches one column, accumulating HDR lighting and transmittance.
 @compute @workgroup_size(8, 8)
 fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -136,6 +160,8 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
     let eyes = lights.eye_direction_strength;
     let eye_phase = shaft_phase(clamp(dot(ray, eyes.xyz), -1.0, 1.0), g);
     let eye_shafts = lights.eye_color.rgb * (eyes.w * eye_phase * lights.eye_params.w * camera.scattering.w);
+    let palm_shafts = palm_scattering(ray, g);
+    let has_palms = any(palm_shafts > vec3<f32>(0.0));
     let shafts = camera.shafts.rgb * phase;
     let halo = camera.scattering.rgb * pow(max(alignment, 0.0), camera.light_direction_power.w);
     var scattering = vec3<f32>(0.0);
@@ -170,10 +196,13 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
             let visible = shadow_visibility(sample_world, view_depth, 0.0005, false);
             let old = history_at(center, f32(size.z - 1u));
             lit = select(visible, mix(visible, old.r, temporal.jitter_weight.w), old.r >= 0.0);
-            if (eyes.w > 0.0 && lights.eye_params.w > 0.0 && camera.scattering.w > 0.0) {
+            if (eyes.w > 0.0 && (lights.eye_params.w > 0.0 || has_palms) && camera.scattering.w > 0.0) {
                 let eye_visible = eye_visibility(sample_world, lights.eye_view_proj, false);
                 eye_lit = select(eye_visible, mix(eye_visible, old.g, temporal.jitter_weight.w), old.g >= 0.0);
-                incident += eye_shafts * eye_lit;
+                incident += (eye_shafts + palm_shafts) * eye_lit;
+            } else if has_palms {
+                // With directional lighting off there is no eye shadow map.
+                incident += palm_shafts;
             }
             incident += shafts * lit - halo * ((1.0 - lit) * camera.scattering.w);
             // Retain cool skylight in shadow. Fade back to analytic fog at the grid edge.

@@ -2,6 +2,7 @@ const MAX_BONES: u32 = 200u;
 const SURFACE_MODEL = 0u;
 const SURFACE_CUT = 1u;
 const SURFACE_EYE = 2u;
+const SURFACE_PALM = 3u;
 
 @group(0) @binding(0)
 var t_diffuse: texture_2d<f32>;
@@ -34,6 +35,7 @@ struct VertexInput {
 }
 
 struct VertexOutput {
+	@location(9) @interpolate(flat) palm_color: vec3<f32>,
 	@location(3) bind_position: vec3<f32>,
 	@location(6) @interpolate(flat) left_eye: vec4<f32>,
 	@location(8) @interpolate(flat) right_eye: vec4<f32>,
@@ -120,6 +122,24 @@ fn vs_main(model: VertexInput, instance: InstanceInput ) -> VertexOutput {
 		instance.mm3,
 	);
 
+	if (model.bone_ids.w == -4) {
+		let hand = bone_matrices[u32(model.bone_ids.x)];
+		let center = vec4<f32>(model.position, 1.0);
+		var radius = model.bone_weights.w;
+		if (model.bone_ids.x != model.bone_ids.y) {
+			// Reveal a duplicate only after it has grown and cleared the primary palm.
+			let primary = bone_matrices[u32(model.bone_ids.y)];
+			let separation = distance((hand * center).xyz, (primary * center).xyz);
+			radius *= palm_reveal(length(hand[0].xyz), separation);
+		}
+		let palm = model_matrix * hand;
+		out.world_position = palm * vec4<f32>(model.position + model.normal * radius, 1.0);
+		out.normal = palm * vec4<f32>(model.normal, 0.0);
+		out.clip_position = camera.view_proj * out.world_position;
+		out.palm_color = model.bone_weights.rgb;
+		out.surface_kind = SURFACE_PALM;
+		return out;
+	}
 	if (model.bone_ids.w == -3) {
 		let head = model_matrix * bone_matrices[u32(instance.eyes.x)];
 		let center = model.position + vec3<f32>(0.0, instance.eyes.y, 0.0);
@@ -214,15 +234,40 @@ fn eye_disk(ray: vec3<f32>, eye: vec4<f32>) -> vec4<f32> {
 	return vec4<f32>(color * spill, 0.0);
 }
 
+// Evaluate spill on the skin in world space so a palm cannot paint an
+// unrelated surface simply because it overlaps that surface on screen.
+fn palm_spill(position: vec3<f32>) -> vec3<f32> {
+	let radius = dir_light.palm_params.z;
+	var spill = vec3<f32>(0.0);
+	if (radius <= 0.0 || dir_light.palm_params.x <= 0.0) {
+		return spill;
+	}
+	for (var i = 0u; i < 8u; i++) {
+		let center = dir_light.palm_centers[i];
+		let color = dir_light.palm_colors[i];
+		let delta = position - center.xyz;
+		let d2 = dot(delta, delta) / (radius * radius);
+		if (d2 < 9.0) {
+			let reveal = palm_reveal(center.w, color.w);
+			spill += color.rgb * reveal * exp(-0.55 * d2) * (1.0 - smoothstep(6.0, 9.0, d2));
+		}
+	}
+	return spill * (0.36 * dir_light.palm_params.x);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
 	let fog = world_fog(in.world_position.xyz);
-	if (in.surface_kind == SURFACE_EYE) {
+	if (in.surface_kind == SURFACE_EYE || in.surface_kind == SURFACE_PALM) {
 		let view = normalize(camera.eye_start.xyz - in.world_position.xyz);
 		let facing = saturate(dot(normalize(in.normal.xyz), view));
-		let radiance = dir_light.eye_color.rgb * dir_light.eye_params.x * (0.22 + 0.78 * facing);
-		let glow = radiance * fog.transmittance;
-		return FragmentOut(vec4<f32>(fog.inscattering + glow, 1.0), vec4<f32>(glow * dir_light.eye_params.y, 1.0));
+		let palm = in.surface_kind == SURFACE_PALM;
+		let color = select(dir_light.eye_color.rgb, in.palm_color, palm);
+		let params = select(dir_light.eye_params.xy, dir_light.palm_params.xy, palm);
+		let intensity = params.x * (0.22 + 0.78 * facing) * fog.transmittance;
+		// The visible sphere is white. Only its bloom and spill carry the hue.
+		let glow = select(color, vec3<f32>(1.0), palm) * intensity;
+		return FragmentOut(vec4<f32>(fog.inscattering + glow, 1.0), vec4<f32>(color * intensity * params.y, 1.0));
 	}
 	let lit = shade_model(in);
 	var scene = apply_fog(lit, fog).rgb;
@@ -242,6 +287,9 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
 		let emission = face * (left.rgb + right.rgb) * fog.transmittance;
 		scene = mix(scene, fog.inscattering, coverage) + emission;
 		bright = bright * (1.0 - coverage) + emission * dir_light.eye_params.y;
+		let spill = palm_spill(in.world_position.xyz) * fog.transmittance;
+		scene += spill;
+		bright += spill * dir_light.palm_params.y;
 	}
 	return FragmentOut(vec4<f32>(scene, lit.a), vec4<f32>(bright, lit.a));
 }

@@ -8,6 +8,9 @@ struct DirLightUniform {
     eye_view_proj: mat4x4<f32>,
     eye_color: vec4<f32>, // RGB, shape (0 disk, 1 sphere, 2 light only)
     eye_params: vec4<f32>, // brightness, bloom, radius, shaft strength
+    palm_params: vec4<f32>, // brightness, bloom, world radius, shaft strength
+    palm_centers: array<vec4<f32>, 8>, // world position and bone scale
+    palm_colors: array<vec4<f32>, 8>, // linear RGB and separation from primary
     direction: vec4<f32>,
     view_pos: vec4<f32>,
     ambient_sky: vec4<f32>,
@@ -20,6 +23,10 @@ struct DirLightUniform {
     diffuse_sh: array<vec4<f32>, 9>,
     point_count: vec4<u32>, // x active lights, y shadowed prefix
     points: array<PointLightUniform, 16>,
+}
+
+fn palm_reveal(scale: f32, separation: f32) -> f32 {
+    return smoothstep(0.9, 1.0, scale) * smoothstep(0.25, 0.85, separation);
 }
 
 // Cube faces store perspective depth along their major axis. Normalize by

@@ -498,8 +498,8 @@
         35.0,
         35.0
       ],
-      "mesh_path": "resources/models/animated/Boss1/mesh.txt",
-      "bone_path": "resources/models/animated/Boss1/mesh.txt",
+      "mesh_path": "resources/models/animated/Boss1/ivory.txt",
+      "bone_path": "resources/models/animated/Boss1/ivory.txt",
       "animation_properties": [
         {
           "name": "Idle",

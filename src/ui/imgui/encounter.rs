@@ -54,7 +54,7 @@ impl EncounterEditor {
                 }
 
                 ui.text(format!(
-                    "{time:05.2} / {:.2} s     Impact {:.2}     Wrist {:.2}     Wave {:.2}",
+                    "{time:05.2} / {:.2} s     Impact {:.2}     Full spread {:.2}     Wave {:.2}",
                     config.duration(),
                     config.giant_rise_duration,
                     config.extension(),
@@ -80,8 +80,8 @@ impl EncounterEditor {
                     0.0,
                     &mut config.giant_start_offset_y,
                 );
-                changed |= ui.slider("Reach delay", 0.0, 30.0, &mut config.reach_delay);
-                changed |= ui.slider("Reach (s)", 0.1, 60.0, &mut config.reach_duration);
+                changed |= ui.slider("Spread delay", 0.0, 30.0, &mut config.reach_delay);
+                changed |= ui.slider("Spread (s)", 0.1, 60.0, &mut config.reach_duration);
                 ui.next_column();
                 let earliest = config.giant_rise_duration - config.extension();
                 changed |= ui.slider("Wave offset", earliest, 30.0, &mut config.wave_offset);
@@ -90,7 +90,7 @@ impl EncounterEditor {
                 changed |= ui.slider("Peak wind", 0.0, 150.0, &mut config.peak_wind_speed);
                 changed |= ui.slider("Shake ramp", 0.1, 60.0, &mut config.shake_ramp_duration);
                 ui.columns(1, "Timing end", false);
-                if ui.button("Sync wave to wrist") {
+                if ui.button("Sync wave to full spread") {
                     config.wave_offset = 0.0;
                     changed = true;
                 }
@@ -147,7 +147,7 @@ impl EncounterEditor {
                 .build();
             draw.add_text([x(t) - 8.0, top], color(180, 191, 210), format!("{t:.1}"));
         }
-        for (i, name) in ["Rise / hit", "Reach", "Wind", "Shake", "Vocals", "Wave"]
+        for (i, name) in ["Rise / hit", "Spread", "Wind", "Shake", "Vocals", "Wave"]
             .iter()
             .enumerate()
         {
