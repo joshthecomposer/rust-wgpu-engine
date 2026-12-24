@@ -166,7 +166,42 @@ impl AlternateLighting {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+pub enum EyeShape {
+    Disks,
+    Spheres,
+    None,
+}
+
+pub struct BossLighting {
+    pub color: Vec3,
+    pub shape: EyeShape,
+    pub brightness: f32,
+    pub bloom: f32,
+    pub radius: f32,
+    pub shafts: f32,
+    pub directional: f32,
+    pub skin_gain: f32,
+}
+
+impl Default for BossLighting {
+    fn default() -> Self {
+        Self {
+            color: Vec3::ONE,
+            shape: EyeShape::Spheres,
+            brightness: 8.0,
+            bloom: 1.25,
+            radius: 0.13,
+            shafts: 0.75,
+            directional: 0.14,
+            skin_gain: 1.0,
+        }
+    }
+}
+
 pub struct Lights {
+    pub boss: BossLighting,
     pub elapsed_seconds: f64,
     pub wind_offset: glam::Vec2,
     pub fog_offsets: glam::Vec4,
@@ -192,6 +227,7 @@ impl Lights {
     pub fn new() -> Self {
         Self {
             elapsed_seconds: 0.0,
+            boss: BossLighting::default(),
             wind_offset: glam::Vec2::ZERO,
             fog_offsets: glam::Vec4::ZERO,
             dir_light: DirLight::default_white(),
@@ -274,6 +310,10 @@ impl Lights {
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct DirLightUniform {
+    pub eye_direction_strength: glam::Vec4,
+    pub eye_view_proj: glam::Mat4,
+    pub eye_color: glam::Vec4,
+    pub eye_params: glam::Vec4,
     direction: glam::Vec4,
     view_pos: glam::Vec4,
     ambient_sky: glam::Vec4,
@@ -302,6 +342,10 @@ impl MaterialLighting {
 impl DirLightUniform {
     pub fn new() -> Self {
         Self {
+            eye_direction_strength: glam::Vec4::ZERO,
+            eye_view_proj: glam::Mat4::IDENTITY,
+            eye_color: glam::Vec4::ZERO,
+            eye_params: glam::Vec4::ZERO,
             direction: glam::Vec4::ZERO,
             view_pos: glam::Vec4::ZERO,
             ambient_sky: glam::Vec4::ZERO,

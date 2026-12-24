@@ -2,13 +2,21 @@
 // Surfaces use 3x3 PCF. Fog takes one jittered sample per layer and reprojects it.
 fn layer_visibility(world: vec3<f32>, layer: u32, bias: f32, filtered: bool) -> f32 {
     let p = camera.light_view_proj[layer] * vec4<f32>(world, 1.0);
+    return projected_visibility(p, layer, bias * camera.cascade_bias[layer], filtered);
+}
+
+fn eye_visibility(world: vec3<f32>, matrix: mat4x4<f32>, filtered: bool) -> f32 {
+    return projected_visibility(matrix * vec4<f32>(world, 1.0), 3u, 0.0007, filtered);
+}
+
+fn projected_visibility(p: vec4<f32>, layer: u32, bias: f32, filtered: bool) -> f32 {
     let uv = p.xy * vec2<f32>(0.5, -0.5) + 0.5;
     if any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0)) || p.z < 0.0 || p.z > 1.0 {
         return 1.0;
     }
     let dims = textureDimensions(shadow_map, 0);
     let pixel = vec2<i32>(uv * vec2<f32>(dims));
-    let receiver = p.z - bias * camera.cascade_bias[layer];
+    let receiver = p.z - bias;
     if !filtered {
         return select(0.0, 1.0, receiver <= textureLoad(shadow_map, pixel, i32(layer), 0));
     }

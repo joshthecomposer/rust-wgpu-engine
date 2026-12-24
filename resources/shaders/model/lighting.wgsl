@@ -52,7 +52,14 @@ fn shade_surface(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, base: vec3<
         local += irradiance;
         specular += irradiance * highlight(normal, view, direction, gloss);
     }
-    let diffuse = ambient_light(normal) * visibility + direct + local;
+    let eyes = dir_light.eye_direction_strength;
+    var fill = vec3<f32>(0.0);
+    if (eyes.w > 0.0 && dot(normal, eyes.xyz) > 0.0) {
+        let visible = eye_visibility(world, dir_light.eye_view_proj, true);
+        fill = dir_light.eye_color.rgb * (eyes.w * dot(normal, eyes.xyz) * visible);
+        specular += fill * highlight(normal, view, eyes.xyz, gloss);
+    }
+    let diffuse = ambient_light(normal) * visibility + direct + local + fill;
     var color = diffuse * base + specular * reflectance;
     if selection_pulse > 0.0 {
         let rim = 1.0 - clamp(dot(normal, view), 0.0, 1.0);

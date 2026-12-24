@@ -4,6 +4,10 @@ struct PointLightUniform {
 }
 
 struct DirLightUniform {
+    eye_direction_strength: vec4<f32>,
+    eye_view_proj: mat4x4<f32>,
+    eye_color: vec4<f32>, // RGB, shape (0 disk, 1 sphere, 2 light only)
+    eye_params: vec4<f32>, // brightness, bloom, radius, shaft strength
     direction: vec4<f32>,
     view_pos: vec4<f32>,
     ambient_sky: vec4<f32>,

@@ -1,4 +1,7 @@
 const MAX_BONES: u32 = 200u;
+const SURFACE_MODEL = 0u;
+const SURFACE_CUT = 1u;
+const SURFACE_EYE = 2u;
 
 @group(0) @binding(0)
 var t_diffuse: texture_2d<f32>;
@@ -31,15 +34,21 @@ struct VertexInput {
 }
 
 struct VertexOutput {
+	@location(3) bind_position: vec3<f32>,
+	@location(6) @interpolate(flat) left_eye: vec4<f32>,
+	@location(8) @interpolate(flat) right_eye: vec4<f32>,
+	@location(7) @interpolate(flat) emissive_strength: f32,
 	@location(5) @interpolate(flat) selection_pulse: f32,
 	@builtin(position) clip_position: vec4<f32>,
 	@location(0) uv: vec2<f32>,
 	@location(1) normal: vec4<f32>,
 	@location(2) world_position: vec4<f32>,
-	@location(4) @interpolate(flat) cut_surface: u32,
+	@location(4) @interpolate(flat) surface_kind: u32,
 }
 
 struct InstanceInput {
+	@location(9) emissive_strength: f32,
+	@location(10) eyes: vec3<f32>,
 	@location(11) selection_pulse: f32,
 	@location(5) mm0: vec4<f32>,
 	@location(6) mm1: vec4<f32>,
@@ -111,6 +120,15 @@ fn vs_main(model: VertexInput, instance: InstanceInput ) -> VertexOutput {
 		instance.mm3,
 	);
 
+	if (model.bone_ids.w == -3) {
+		let head = model_matrix * bone_matrices[u32(instance.eyes.x)];
+		let center = model.position + vec3<f32>(0.0, instance.eyes.y, 0.0);
+		out.world_position = head * vec4<f32>(center + model.normal * instance.eyes.z, 1.0);
+		out.normal = head * vec4<f32>(model.normal, 0.0);
+		out.clip_position = camera.view_proj * out.world_position;
+		out.surface_kind = SURFACE_EYE;
+		return out;
+	}
 	let skinned = skin_vertex(model);
 
 	let world_pos = model_matrix * skinned.position;
@@ -121,9 +139,17 @@ fn vs_main(model: VertexInput, instance: InstanceInput ) -> VertexOutput {
 	out.normal = vec4<f32>(world_normal, 0.0);
 	out.clip_position = camera.view_proj * world_pos;
 	out.uv = model.uv;
+	out.bind_position = model.position;
+	if (instance.eyes.y > 0.0) {
+		let head = model_matrix * bone_matrices[u32(instance.eyes.x)];
+		let radius = instance.eyes.z * length(head[0].xyz);
+		out.left_eye = vec4<f32>((head * vec4<f32>(-0.32, instance.eyes.y, -0.96, 1.0)).xyz, radius);
+		out.right_eye = vec4<f32>((head * vec4<f32>(0.32, instance.eyes.y, -0.96, 1.0)).xyz, radius);
+	}
+	out.emissive_strength = instance.emissive_strength;
 	out.selection_pulse = instance.selection_pulse;
 	// mesh_slice reserves -2 in the last unused bone slot for cut faces.
-	out.cut_surface = select(0u, 1u, model.bone_ids.w == -2);
+	out.surface_kind = select(SURFACE_MODEL, SURFACE_CUT, model.bone_ids.w == -2);
 	return out;
 }
 
@@ -134,14 +160,14 @@ struct FragmentOut {
 
 @fragment
 fn fs_depth(in: VertexOutput) {
-	if (in.cut_surface == 0u && textureSampleLevel(t_diffuse, s_diffuse, in.uv, 0.0).a < 0.5) {
+	if (in.surface_kind == SURFACE_MODEL && textureSampleLevel(t_diffuse, s_diffuse, in.uv, 0.0).a < 0.5) {
 		discard;
 	}
 }
 
 fn shade_model(in: VertexOutput) -> vec4<f32> {
 	// Match the unlit DamageBlood particles in config/emitter_data.json.
-	if (in.cut_surface != 0u) {
+	if (in.surface_kind == SURFACE_CUT) {
 		return vec4<f32>(0.16, 0.01, 0.008, 1.0);
 	}
 
@@ -155,7 +181,7 @@ fn shade_model(in: VertexOutput) -> vec4<f32> {
 	let s = shadow_visibility(in.world_position.xyz, 1.0 / in.clip_position.w, bias, true);
 	let visibility = ambient_visibility(in.clip_position, norm);
 	let lit = shade_surface(in.world_position.xyz, norm, in.uv, tex_sample.rgb, visibility, s, in.selection_pulse);
-	return vec4<f32>(lit, tex_sample.a);
+	return vec4<f32>(lit + tex_sample.rgb * in.emissive_strength, tex_sample.a);
 
 }
 
@@ -172,15 +198,50 @@ fn extract_bright(color: vec3<f32>, threshold: f32, knee: f32) -> vec3<f32> {
 	return color * scale;
 }
 
+fn eye_disk(ray: vec3<f32>, eye: vec4<f32>) -> vec4<f32> {
+	let delta = eye.xyz - camera.eye_start.xyz;
+	let dist = max(length(delta), 0.001);
+	let color = dir_light.eye_color.rgb;
+	let brightness = dir_light.eye_params.x;
+	let radius = eye.w / dist;
+	if (dir_light.eye_color.w == 0.0) {
+		return emissive_disk(ray, delta / dist, radius, color, brightness, 0.25 * brightness, 0.65);
+	}
+	// Smooth spill on the face, with no opaque core or hard boundary.
+	let offset = length(ray - delta / dist) / radius;
+	let strength = select(1.0, 0.35, dir_light.eye_color.w == 1.0);
+	let spill = brightness * strength * exp(-1.2 * offset * offset);
+	return vec4<f32>(color * spill, 0.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> FragmentOut {
-	let lit = shade_model(in);
-
-	var out: FragmentOut;
-
 	let fog = world_fog(in.world_position.xyz);
-	out.color = apply_fog(lit, fog);
+	if (in.surface_kind == SURFACE_EYE) {
+		let view = normalize(camera.eye_start.xyz - in.world_position.xyz);
+		let facing = saturate(dot(normalize(in.normal.xyz), view));
+		let radiance = dir_light.eye_color.rgb * dir_light.eye_params.x * (0.22 + 0.78 * facing);
+		let glow = radiance * fog.transmittance;
+		return FragmentOut(vec4<f32>(fog.inscattering + glow, 1.0), vec4<f32>(glow * dir_light.eye_params.y, 1.0));
+	}
+	let lit = shade_model(in);
+	var scene = apply_fog(lit, fog).rgb;
+	var bright = extract_bright(lit.rgb, 1.0, 0.5) * fog.transmittance;
+	if (in.surface_kind == SURFACE_MODEL) {
+		bright += vec3<f32>(in.emissive_strength * 1.5 * fog.transmittance);
+	}
 
-	out.bright = vec4<f32>(extract_bright(lit.rgb, 1.0, 0.5) * fog.transmittance, lit.a);
-	return out;
+	if (in.left_eye.w > 0.0) {
+		let ray = normalize(in.world_position.xyz - camera.eye_start.xyz);
+		let left = eye_disk(ray, in.left_eye);
+		let right = eye_disk(ray, in.right_eye);
+		// Keep the projected disks on the face, behind any intervening geometry.
+		let face = (1.0 - smoothstep(-0.65, -0.45, in.bind_position.z))
+			* (1.0 - smoothstep(0.45, 0.75, abs(in.bind_position.y - 16.465)));
+		let coverage = face * max(left.a, right.a);
+		let emission = face * (left.rgb + right.rgb) * fog.transmittance;
+		scene = mix(scene, fog.inscattering, coverage) + emission;
+		bright = bright * (1.0 - coverage) + emission * dir_light.eye_params.y;
+	}
+	return FragmentOut(vec4<f32>(scene, lit.a), vec4<f32>(bright, lit.a));
 }

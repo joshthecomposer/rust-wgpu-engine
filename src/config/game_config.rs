@@ -190,6 +190,14 @@ impl GameConfig {
         Self::save_fields(path, None, &[("material_lighting", serde_json::to_value(material)?)])
     }
 
+    pub fn save_intro(path: &str, intro: &crate::encounter_intro::IntroConfig) -> std::io::Result<()> {
+        let fields = serde_json::to_value(intro)?;
+        let fields: Vec<_> = fields.as_object().unwrap().iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect();
+        Self::save_fields(path, Some("encounter_intro"), &fields)
+    }
+
     pub fn save_camera_shake(
         path: &str,
         intro: &crate::encounter_intro::IntroConfig,

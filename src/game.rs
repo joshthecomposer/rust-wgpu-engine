@@ -394,20 +394,25 @@ impl Game {
                     &mut self.command_buffer,
                     self.config.physics.corpse_lifetime_seconds,
                 );
-                if self.phase == GamePhase::Playing {
-                    if let Some(intro) = &mut self.intro {
-                        let was_ready = intro.wave_ready();
+                if let Some(intro) = &mut self.intro {
+                    let live = self.phase == GamePhase::Playing;
+                    let was_ready = intro.wave_ready();
+                    if live || intro.preview.is_some() {
+                        if live || self.world.camera.move_state != CameraState::Locked {
+                            intro.preview = None;
+                        }
                         intro.update(
                             &mut self.world,
                             &mut self.physics,
                             &self.config.encounter_intro,
                             self.time.fixed_dt,
+                            live,
                         );
-                        if !was_ready && intro.wave_ready() {
-                            // The hand gesture replaces only the first wave's countdown.
-                            let waves = &mut self.world.spawn_manager;
-                            waves.next_round_accumulator = waves.next_round_ttl;
-                        }
+                    }
+                    if live && !was_ready && intro.wave_ready() {
+                        // The hand gesture replaces only the first wave's countdown.
+                        let waves = &mut self.world.spawn_manager;
+                        waves.next_round_accumulator = waves.next_round_ttl;
                     }
                 }
                 self.world.spawn_manager.update(
@@ -807,20 +812,21 @@ impl Game {
         );
         // The web audio bridge may become ready after entering the world.
         self.sound.play_sound_2d(SoundType::Ambience);
-        if let Some(intro) = &self.intro {
-            self.sound.update_wind(intro.wind_gain);
+        // Wait for the first live simulation tick before consuming a sample.
+        if let Some(intro) = self.intro.as_ref().filter(|intro| intro.elapsed > 0.0) {
+            self.sound.update_wind(intro.sample.wind_gain);
             // Fade the existing instance as StartWave plays.
             if intro.wave_ready() {
-                let gain = intro.throat_singing_gain();
-                if gain > 0.0 && !intro.finished {
+                let gain = intro.sample.vocal_gain;
+                if gain > 0.0 && !intro.sample.finished {
                     self.sound.set_2d_gain(&SoundType::ThroatSinging, gain);
                 } else {
                     self.sound.stop_sound(&SoundType::ThroatSinging);
                 }
-            } else if self.phase == GamePhase::Playing {
+            } else {
                 self.sound.play_sound_2d(SoundType::ThroatSinging);
             }
-            if intro.finished {
+            if intro.sample.finished {
                 self.intro = None;
             }
         }
@@ -1032,6 +1038,8 @@ impl Game {
                 &mut self.world.lights,
                 &mut self.renderer.ao_config,
                 &mut self.config.encounter_intro,
+                self.intro.as_mut(),
+                self.phase == GamePhase::WeaponRoom,
                 &self.config_path,
                 &mut self.sound,
                 &self.world.camera,

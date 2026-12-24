@@ -99,19 +99,23 @@ fn view_ray(uv: vec2<f32>) -> vec3<f32> {
 
 // Reproject only shadow visibility. Fog density moves independently and
 // must be integrated along the current ray each frame. Negative means invalid.
-fn history_at(position: vec3<f32>, slices: f32) -> f32 {
-    if temporal.jitter_weight.w == 0.0 { return -1.0; }
+fn history_at(position: vec3<f32>, slices: f32) -> vec2<f32> {
+    if temporal.jitter_weight.w == 0.0 { return vec2<f32>(-1.0); }
     let clip = temporal.previous_view_proj * vec4<f32>(position, 1.0);
-    if clip.w <= 0.0 { return -1.0; }
+    if clip.w <= 0.0 { return vec2<f32>(-1.0); }
     let uv = clip.xy / clip.w * vec2<f32>(0.5, -0.5) + 0.5;
     let span = length(position - temporal.previous_eye_start.xyz) - temporal.previous_eye_start.w;
     if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || span < 0.0 || span > camera.fog_height.w {
-        return -1.0;
+        return vec2<f32>(-1.0);
     }
     // Invert the midpoint of quadratic boundaries (i-1)^2 and i^2.
     let scaled = span / camera.fog_height.w * slices * slices;
     let z = (sqrt(max(scaled - 0.25, 0.0)) + 1.0) / (slices + 1.0);
-    return textureSampleLevel(history_volume, history_sampler, vec3<f32>(uv, z), 0.0).r;
+    return textureSampleLevel(history_volume, history_sampler, vec3<f32>(uv, z), 0.0).rg;
+}
+
+fn shaft_phase(alignment: f32, g: f32) -> f32 {
+    return (1.0 - g*g) / (12.566371 * pow(1.0 + g*g - 2.0*g*alignment, 1.5));
 }
 
 // Each thread marches one column, accumulating HDR lighting and transmittance.
@@ -128,7 +132,10 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
     let mask = column_lights(ray);
     let alignment = clamp(dot(ray, camera.light_direction_power.xyz), -1.0, 1.0);
     let g = camera.shafts.w;
-    let phase = (1.0 - g*g) / (12.566371 * pow(1.0 + g*g - 2.0*g*alignment, 1.5));
+    let phase = shaft_phase(alignment, g);
+    let eyes = lights.eye_direction_strength;
+    let eye_phase = shaft_phase(clamp(dot(ray, eyes.xyz), -1.0, 1.0), g);
+    let eye_shafts = lights.eye_color.rgb * (eyes.w * eye_phase * lights.eye_params.w * camera.scattering.w);
     let shafts = camera.shafts.rgb * phase;
     let halo = camera.scattering.rgb * pow(max(alignment, 0.0), camera.light_direction_power.w);
     var scattering = vec3<f32>(0.0);
@@ -154,6 +161,7 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
         let next_transmission = transmission * exp(-extinction);
         var incident = halo + point_scattering(center, mask);
         var lit = -1.0;
+        var eye_lit = -1.0;
         var ambient = camera.fog_color_density.rgb;
         if camera.scattering.w > 0.0 || camera.fog_params.y > 0.0 {
             let travel = mix(previous, span, jitter.z);
@@ -161,14 +169,19 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
             let view_depth = (camera.eye_start.w + travel) * depth_per_meter;
             let visible = shadow_visibility(sample_world, view_depth, 0.0005, false);
             let old = history_at(center, f32(size.z - 1u));
-            lit = select(visible, mix(visible, old, temporal.jitter_weight.w), old >= 0.0);
+            lit = select(visible, mix(visible, old.r, temporal.jitter_weight.w), old.r >= 0.0);
+            if (eyes.w > 0.0 && lights.eye_params.w > 0.0 && camera.scattering.w > 0.0) {
+                let eye_visible = eye_visibility(sample_world, lights.eye_view_proj, false);
+                eye_lit = select(eye_visible, mix(eye_visible, old.g, temporal.jitter_weight.w), old.g >= 0.0);
+                incident += eye_shafts * eye_lit;
+            }
             incident += shafts * lit - halo * ((1.0 - lit) * camera.scattering.w);
             // Retain cool skylight in shadow. Fade back to analytic fog at the grid edge.
             let shade = (1.0 - lit) * camera.fog_params.y * (1.0 - smoothstep(0.9, 1.0, t));
             ambient *= 1.0 - shade * vec3<f32>(0.85, 0.72, 0.52);
         }
         scattering += (ambient + incident) * max(transmission - next_transmission, 0.0);
-        textureStore(output_history, vec3<u32>(id.xy, i), vec4<f32>(lit));
+        textureStore(output_history, vec3<u32>(id.xy, i), vec4<f32>(lit, eye_lit, 0.0, 0.0));
         textureStore(output_volume, vec3<u32>(id.xy, i), vec4<f32>(scattering, next_transmission));
         previous = span;
         transmission = next_transmission;

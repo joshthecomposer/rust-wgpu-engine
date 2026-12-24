@@ -485,6 +485,7 @@
       "root_bone": null
     },
     "Boss1": {
+      "emissive_strength": 0.72,
       "rot_correction": [
         0.0,
         0.0,

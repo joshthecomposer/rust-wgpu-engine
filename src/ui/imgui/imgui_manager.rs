@@ -34,6 +34,7 @@ pub struct ImguiManager {
     pub weapon_pool_editor: WeaponPoolEditor,
     pub _player_data: PlayerData,
     enemy_debug: EnemyDebug,
+    encounter: super::encounter::EncounterEditor,
     camera_shake: super::camera_shake::CameraShakeEditor,
 }
 
@@ -90,6 +91,7 @@ impl ImguiManager {
             weapon_pool_editor: WeaponPoolEditor::default(),
             _player_data: PlayerData {},
             enemy_debug: EnemyDebug::default(),
+            encounter: Default::default(),
             camera_shake: Default::default(),
         }
     }
@@ -201,6 +203,8 @@ impl ImguiManager {
         lm: &mut Lights,
         ao: &mut crate::config::game_config::AmbientOcclusionConfig,
         intro: &mut crate::encounter_intro::IntroConfig,
+        player: Option<&mut crate::encounter_intro::EncounterIntro>,
+        weapon_room: bool,
         config_path: &str,
         sm: &mut SoundManager,
         camera: &Camera,
@@ -243,6 +247,8 @@ impl ImguiManager {
                 input.ray_just_hit = false;
                 self.ability_editor.draw(ui, em, &[width, height]);
                 self.weapon_pool_editor.draw(ui, em, &[width, height]);
+                self.encounter.draw(ui, intro, config_path, player, weapon_room);
+                super::boss::draw(ui, &mut lm.boss);
                 preview_camera = self.camera_shake.draw(ui, camera, intro, config_path);
             }
             self.enemy_debug.draw(ui, em, width);

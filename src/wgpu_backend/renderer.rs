@@ -474,6 +474,9 @@ impl Renderer {
             .skybox
             .environment(&self.device, &self.queue, lights.is_day());
         let mut lighting = lights.dir_light_uniform;
+        let boss = &lights.boss;
+        lighting.eye_color = boss.color.extend(boss.shape as u8 as f32);
+        lighting.eye_params = glam::vec4(boss.brightness, boss.bloom, boss.radius, boss.shafts);
         lighting.diffuse_sh = sky.diffuse_sh;
         let mut points = [PointShadow::default(); MAX_POINT_SHADOWS];
         let points = if lights.point_shadows {
@@ -484,8 +487,6 @@ impl Renderer {
         let point_count = lighting.gather_points(em, eye, alpha, lights.elapsed_seconds, points);
         let points = &points[..point_count.min(points.len())];
         self.shadows.update_points(&self.queue, points);
-        self.queue
-            .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
 
         camera_uniform.set_atmosphere(eye, camera.z_far, lights, point_count > 0);
         let ao = self.ao_config;
@@ -518,15 +519,23 @@ impl Renderer {
             points,
             &mut casters,
         );
-        self.animated_model.prepare(
+        lighting.eye_direction_strength = self.animated_model.prepare(
             &self.queue,
             em,
             assets,
+            boss,
             self.alignment,
             alpha,
             selection_pulse,
             &mut animated_batches,
         );
+        if lighting.eye_direction_strength.w > 0.0 {
+            lighting.eye_view_proj = self
+                .shadows
+                .update_eye_shadow(&self.queue, lighting.eye_direction_strength.truncate());
+        }
+        self.queue
+            .write_buffer(&self.dir_light.buffer, 0, bytemuck::bytes_of(&lighting));
 
         // Texture uploads must happen before begin_render_pass.
         self.particles.upload_pending_textures(
@@ -585,6 +594,9 @@ impl Renderer {
         };
         for cascade in &self.shadows.cascades {
             draw_shadow(cascade, &static_batches, &animated_batches);
+        }
+        if lighting.eye_direction_strength.w > 0.0 {
+            draw_shadow(&self.shadows.eye_layer, &static_batches, &animated_batches);
         }
         let mut animated_casters = Vec::new();
         for (i, point) in points.iter().enumerate() {

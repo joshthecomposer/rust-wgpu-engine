@@ -32,6 +32,7 @@ pub struct ShadowResources {
     pub depth_texture: wgpu::Texture,
     pub depth_view: wgpu::TextureView,
     pub cascades: [ShadowLayer; CASCADES],
+    pub eye_layer: ShadowLayer,
     pub point_faces: [[ShadowLayer; 6]; MAX_POINT_SHADOWS],
     pub point_view: wgpu::TextureView,
     pub point_sampler: wgpu::Sampler,
@@ -48,7 +49,7 @@ impl ShadowResources {
         let shadow_size = wgpu::Extent3d {
             width: SHADOW_WIDTH as u32,
             height: SHADOW_HEIGHT as u32,
-            depth_or_array_layers: CASCADES as u32,
+            depth_or_array_layers: CASCADES as u32 + 1,
         };
 
         let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -120,6 +121,7 @@ impl ShadowResources {
             }
         };
         let cascades = std::array::from_fn(|i| make_layer(&depth_texture, i));
+        let eye_layer = make_layer(&depth_texture, CASCADES);
         let point_faces = std::array::from_fn(|i| {
             std::array::from_fn(|face| make_layer(&point_texture, 6 * i + face))
         });
@@ -177,12 +179,23 @@ impl ShadowResources {
             depth_texture,
             depth_view,
             cascades,
+            eye_layer,
             point_faces,
             point_view,
             point_sampler,
             static_pipeline,
             animated_pipeline,
         }
+    }
+
+    pub fn update_eye_shadow(&self, queue: &wgpu::Queue, direction: glam::Vec3) -> glam::Mat4 {
+        // Cover the arena and the fog grid, keeping the distant emitter outside the map.
+        let up = if direction.y.abs() > 0.99 { glam::Vec3::Z } else { glam::Vec3::Y };
+        let view = glam::Mat4::look_at_rh(direction * 120.0, glam::Vec3::ZERO, up);
+        let projection = glam::Mat4::orthographic_rh(-80.0, 80.0, -80.0, 80.0, 0.0, 200.0);
+        let matrix = projection * view;
+        queue.write_buffer(&self.eye_layer.light_buffer, 0, bytemuck::bytes_of(&matrix));
+        matrix
     }
 
     pub fn update_points(&self, queue: &wgpu::Queue, points: &[PointShadow]) {

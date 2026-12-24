@@ -11,6 +11,11 @@ pub struct IntroConfig {
     pub wind_fade_duration: f32,
     pub giant_start_offset_y: f32,
     pub giant_rise_duration: f32,
+    pub rise_bias: f32,
+    pub reach_delay: f32,
+    pub reach_duration: f32,
+    pub wave_offset: f32,
+    pub vocal_fade_duration: f32,
     pub shake_ramp_duration: f32,
     pub shake_intensity: f32,
     pub shake_frequency_hz: f32,
@@ -23,6 +28,11 @@ impl Default for IntroConfig {
             wind_fade_duration: 10.0,
             giant_start_offset_y: -225.0,
             giant_rise_duration: 16.0,
+            rise_bias: 0.4,
+            reach_delay: 0.0,
+            reach_duration: giant_reach::DURATION,
+            wave_offset: 0.0,
+            vocal_fade_duration: 4.1,
             shake_ramp_duration: 3.0,
             shake_intensity: 0.240,
             shake_frequency_hz: 8.179,
@@ -31,14 +41,79 @@ impl Default for IntroConfig {
 }
 
 #[derive(Default)]
+pub struct Preview {
+    pub time: f32,
+    pub playing: bool,
+}
+
+#[derive(Default)]
 pub struct EncounterIntro {
     giant: Option<usize>,
-    reach_elapsed: f32,
-    shake_gain: f32,
     direction: Vec2,
+    pub elapsed: f32,
+    pub preview: Option<Preview>,
+    pub sample: IntroSample,
+    wave_released: bool,
+}
+
+#[derive(Default)]
+pub struct IntroSample {
+    pub rise: f32,
+    reach_elapsed: f32,
+    pub shake_gain: f32,
     pub wind_gain: f32,
-    elapsed: f32,
+    pub vocal_gain: f32,
+    pub wave_due: bool,
     pub finished: bool,
+}
+
+impl IntroConfig {
+    pub fn reach_start(&self) -> f32 {
+        self.giant_rise_duration.max(0.001) + self.reach_delay.max(0.0)
+    }
+
+    pub fn extension(&self) -> f32 {
+        self.reach_start()
+            + self.reach_duration.max(0.001) * (giant_reach::FULL_EXTENSION / giant_reach::DURATION)
+    }
+
+    pub fn wave_time(&self) -> f32 {
+        (self.extension() + self.wave_offset).max(self.giant_rise_duration.max(0.001))
+    }
+
+    pub fn duration(&self) -> f32 {
+        (self.reach_start() + self.reach_duration.max(0.001)).max(
+            self.wave_time()
+                + self
+                    .wind_fade_duration
+                    .max(self.vocal_fade_duration)
+                    .max(0.001),
+        )
+    }
+
+    /// Stateless sampling lets the editor seek without dispatching gameplay events.
+    pub fn evaluate(&self, time: f32) -> IntroSample {
+        let time = time.max(0.0);
+        let rise_duration = self.giant_rise_duration.max(0.001);
+        let progress = (time / rise_duration).min(1.0);
+        let rise = smooth(progress + self.rise_bias.clamp(-1.0, 1.0) * progress * (1.0 - progress));
+        let since_wave = time - self.wave_time();
+        let t = (since_wave / self.wind_fade_duration.max(0.001)).clamp(0.0, 1.0);
+        let fade = (1.0 - t).powi(3) * (1.0 + 3.0 * t);
+        let ramp = self.shake_ramp_duration.clamp(0.001, rise_duration);
+        IntroSample {
+            rise,
+            reach_elapsed: (time - self.reach_start()).max(0.0)
+                * (giant_reach::DURATION / self.reach_duration.max(0.001)),
+            shake_gain: smooth((time / ramp).min(1.0)) * fade,
+            wind_gain: smooth(progress) * fade,
+            vocal_gain: smooth(
+                (1.0 - since_wave / self.vocal_fade_duration.max(0.001)).clamp(0.0, 1.0),
+            ),
+            wave_due: since_wave >= 0.0,
+            finished: time >= self.duration(),
+        }
+    }
 }
 
 fn smooth(t: f32) -> f32 {
@@ -72,34 +147,32 @@ impl EncounterIntro {
     }
 
     pub fn wave_ready(&self) -> bool {
-        self.reach_elapsed >= giant_reach::FULL_EXTENSION
-    }
-
-    pub fn throat_singing_gain(&self) -> f32 {
-        const FADE_SECONDS: f32 = 4.1;
-        let elapsed = self.reach_elapsed - giant_reach::FULL_EXTENSION;
-        smooth((1.0 - elapsed / FADE_SECONDS).clamp(0.0, 1.0))
+        self.wave_released
     }
 
     pub fn pose_giant(&self, em: &mut crate::entity_manager::EntityManager) {
         if let Some(id) = self.giant {
-            if self.reach_elapsed > 0.0 && self.reach_elapsed < giant_reach::DURATION {
-                giant_reach::apply(em, id, self.reach_elapsed);
+            if self.sample.reach_elapsed > 0.0 && self.sample.reach_elapsed < giant_reach::DURATION
+            {
+                giant_reach::apply(em, id, self.sample.reach_elapsed);
             }
         }
     }
 
     /// Shake only the rendered world. Input rays and the listener use the original camera.
     pub fn render_camera(&self, camera: &Camera, config: &IntroConfig, lag: f32) -> Option<Camera> {
-        if camera.move_state != CameraState::Third {
+        if camera.move_state != CameraState::Third && self.preview.is_none() {
             return None;
         }
 
         // Sample at the interpolated simulation time rather than stepping once per frame.
-        let time = (self.elapsed - lag).max(0.0);
+        let time = self
+            .preview
+            .as_ref()
+            .map_or_else(|| (self.elapsed - lag).max(0.0), |p| p.time);
         config.shaken_camera(
             camera,
-            self.shake_gain,
+            self.sample.shake_gain,
             time,
             time - config.giant_rise_duration,
         )
@@ -147,6 +220,7 @@ impl EncounterIntro {
         physics: &mut PhysicsState,
         config: &IntroConfig,
         dt: f32,
+        live: bool,
     ) {
         let em = &mut world.ecs;
         if self.elapsed == 0.0 {
@@ -157,13 +231,25 @@ impl EncounterIntro {
                 }
             }
         }
-        self.elapsed += dt;
-        let rise_duration = config.giant_rise_duration.max(0.001);
-        let progress = (self.elapsed / rise_duration).clamp(0.0, 1.0);
-        // Lead the wind early, then ease into the final height at peak wind.
-        let rise = smooth(progress + 0.4 * progress * (1.0 - progress));
-        let fade_duration = config.wind_fade_duration.max(0.001);
-
+        let previewing = self.preview.is_some();
+        if let Some(preview) = &mut self.preview {
+            if preview.playing {
+                preview.time += dt;
+            }
+            preview.time = preview.time.clamp(0.0, config.duration());
+            if preview.time >= config.duration() {
+                preview.playing = false;
+            }
+            self.sample = config.evaluate(preview.time);
+        } else if live {
+            self.elapsed += dt;
+            self.sample = config.evaluate(self.elapsed);
+            self.wave_released |= self.sample.wave_due;
+        } else {
+            // Restore the weapon room when leaving the editor.
+            self.sample = config.evaluate(0.0);
+        }
+        let rise = self.sample.rise;
         if let Some((id, home)) = em.giant_home {
             let position = home + Vec3::Y * (config.giant_start_offset_y * (1.0 - rise));
             if let Some(transform) = em.transforms.get_mut(id) {
@@ -173,25 +259,34 @@ impl EncounterIntro {
                         .set_next_kinematic_translation(position.into());
                 }
             }
-            if rise >= 1.0 {
+            if !previewing && rise >= 1.0 {
                 em.giant_home = None;
             }
         }
 
-        // Hold peak wind until the same wrist key that releases the first wave.
-        self.reach_elapsed = (self.elapsed - rise_duration).max(0.0);
-        let fade_elapsed = self.reach_elapsed - giant_reach::FULL_EXTENSION;
-        self.finished =
-            fade_elapsed >= fade_duration && self.reach_elapsed >= giant_reach::DURATION;
-        let t = (fade_elapsed / fade_duration).clamp(0.0, 1.0);
-        let fade = (1.0 - t).powi(3) * (1.0 + 3.0 * t);
-        let shake_ramp = config.shake_ramp_duration.clamp(0.001, rise_duration);
-        self.shake_gain = smooth((self.elapsed / shake_ramp).min(1.0)) * fade;
-        self.wind_gain = smooth(progress) * fade;
-        world.lights.gust = (self.wind_gain > 0.0).then_some((
+        world.lights.gust = (self.sample.wind_gain > 0.0).then_some((
             self.direction,
             config.peak_wind_speed,
-            self.wind_gain,
+            self.sample.wind_gain,
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wave_and_vocal_fade_follow_wrist_extension() {
+        let config = IntroConfig::default();
+        let wave = 16.0 + giant_reach::FULL_EXTENSION;
+        let before = config.evaluate(wave - 0.01);
+        assert!(!before.wave_due);
+        assert_eq!(before.vocal_gain, 1.0);
+        let at = config.evaluate(wave);
+        assert!(at.wave_due);
+        assert_eq!(at.vocal_gain, 1.0);
+        assert!((config.evaluate(wave + 2.05).vocal_gain - 0.5).abs() < 0.0001);
+        assert!(config.evaluate(wave + 4.1).vocal_gain < 0.0001);
     }
 }

@@ -40,19 +40,9 @@ fn fs_main(in: VertexOutput) -> FragmentOut {
     let axis = camera.light_direction_power.xyz;
     let radius = camera.disk_color_radius.w;
     let params = camera.disk_params;
-    let separation = length(ray - axis);
-    let pixel = max(0.5 * fwidth(separation), 0.000001);
-    var coverage = 0.0;
-    var emission = vec3<f32>(0.0);
-    if (radius > 0.0 && params.x > 0.0) {
-        let edge = separation - radius;
-        coverage = 1.0 - smoothstep(-pixel, pixel, edge);
-        let falloff = max(edge, 0.0) / (radius * params.z);
-        let corona = (1.0 - coverage) * params.y * exp(-falloff);
-        emission = camera.disk_color_radius.rgb * (params.x * coverage + corona);
-    }
-    let scene = vec4<f32>(sky.rgb * (1.0 - coverage) + emission, 1.0);
+    let disk = emissive_disk(ray, axis, radius, camera.disk_color_radius.rgb, params.x, params.y, params.z);
+    let scene = vec4<f32>(sky.rgb * (1.0 - disk.a) + disk.rgb, 1.0);
     // Only the visible sun or moon emission feeds bloom, excluding stars and fog.
-    let bright = emission * fog.transmittance * params.w;
+    let bright = disk.rgb * fog.transmittance * params.w;
     return FragmentOut(apply_fog(scene, fog), vec4<f32>(bright, 0.0));
 }

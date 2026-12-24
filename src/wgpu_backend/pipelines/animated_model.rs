@@ -18,6 +18,7 @@ const MAX_ANIMATED_DRAWS: u64 = 10_000;
 
 #[derive(Clone, Copy)]
 pub struct AnimatedBatch<'a> {
+    draw_eyes: bool,
     pub entity: usize,
     pub model: &'a crate::wgpu_backend::model::Model,
     pub instance_offset: wgpu::BufferAddress,
@@ -25,6 +26,8 @@ pub struct AnimatedBatch<'a> {
 }
 
 pub struct AnimatedModelResources {
+    eye_vertices: wgpu::Buffer,
+    eye_vertex_count: u32,
     pub pipeline: wgpu::RenderPipeline,
     pub ao_depth_pipeline: wgpu::RenderPipeline,
     pub instance_buffer: wgpu::Buffer,
@@ -39,12 +42,14 @@ impl AnimatedModelResources {
         queue: &wgpu::Queue,
         em: &EntityManager,
         assets: &'a crate::world::WorldAssets,
+        boss: &crate::lights::BossLighting,
         alignment: usize,
         alpha: f32,
         selection_pulse: f32,
         out: &mut Vec<AnimatedBatch<'a>>,
-    ) {
+    ) -> glam::Vec4 {
         out.clear();
+        let mut eye_light = glam::Vec4::ZERO;
 
         let instance_stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
         let bone_stride = (size_of::<BoneUniforms>() as wgpu::BufferAddress)
@@ -70,7 +75,23 @@ impl AnimatedModelResources {
             let curr = em.transforms.get(id).unwrap();
             let prev = em.prev_transforms.get(id).unwrap();
 
-            let mut instance = Transform::interpolated(prev, curr, alpha).to_instance_uniform();
+            let transform = Transform::interpolated(prev, curr, alpha);
+            let mut instance = transform.to_instance_uniform();
+            instance.emissive_strength = asset.emissive_strength;
+            if em.entity_types.get(id).is_some_and(|name| name == "Boss1") {
+                instance.emissive_strength *= boss.skin_gain;
+                let bones = &assets.animation(*em.model_ids.get(id).unwrap()).library.bones;
+                if let Some(head) = bones.iter().position(|bone| bone.name == "Bone.002") {
+                    // Animated meshes reuse the bend slot for head index, eye height and radius.
+                    let center = glam::vec3(0.0, 16.465, -0.96);
+                    instance.bend = [head as f32, center.y, boss.radius];
+                    let posed = anim.current_pose[head].transform_point3(center);
+                    let source = transform.position + transform.rotation * (transform.scale * posed);
+                    // Aim toward the arena origin and fade in as the eyes clear the ground.
+                    let intensity = boss.directional * (source.y / 30.0).clamp(0.0, 1.0);
+                    eye_light = source.normalize_or_zero().extend(intensity);
+                }
+            }
             if em.selected.contains(&id) {
                 instance.selection_pulse = selection_pulse;
             }
@@ -88,6 +109,7 @@ impl AnimatedModelResources {
             );
 
             out.push(AnimatedBatch {
+                draw_eyes: instance.bend[2] > 0.0 && boss.shape == crate::lights::EyeShape::Spheres,
                 entity: id,
                 model,
                 instance_offset: instance_byte_offset,
@@ -97,6 +119,7 @@ impl AnimatedModelResources {
             instance_byte_offset += instance_stride;
             bones_byte_offset += bone_stride;
         }
+        eye_light
     }
 
     pub fn draw_prepared<'a>(
@@ -123,6 +146,10 @@ impl AnimatedModelResources {
 
             if lit_pass {
                 rp.draw_model_animated(batch.model, &self.bones_bind_group, bones_dynamic_offset);
+                if batch.draw_eyes {
+                    rp.set_vertex_buffer(0, self.eye_vertices.slice(..));
+                    rp.draw(0..self.eye_vertex_count, 0..1);
+                }
             } else {
                 rp.draw_model_depth_only_animated(
                     batch.model,
@@ -133,6 +160,29 @@ impl AnimatedModelResources {
             }
         }
     }
+}
+
+// Unit spheres share the head transform and depth buffer with the face.
+fn eye_mesh() -> Vec<Vertex> {
+    use std::f32::consts::{PI, TAU};
+    const ROWS: usize = 16;
+    const COLS: usize = 32;
+    let mut vertices = Vec::with_capacity(2 * ROWS * COLS * 6);
+    for x in [-0.32, 0.32] {
+        for row in 0..ROWS {
+            for col in 0..COLS {
+                for (i, j) in [(0, 0), (0, 1), (1, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (y, r) = (PI * ((row + j) as f32 / ROWS as f32 - 0.5)).sin_cos();
+                    let (s, c) = (TAU * (col + i) as f32 / COLS as f32).sin_cos();
+                    let normal = glam::vec3(r * c, y, r * s);
+                    let mut vertex = Vertex::boneless(glam::vec3(x, 0.0, -0.96), normal);
+                    vertex.bone_ids[3] = -3; // Eye surface in animated_model.wgsl.
+                    vertices.push(vertex);
+                }
+            }
+        }
+    }
+    vertices
 }
 
 pub fn build(
@@ -186,6 +236,7 @@ pub fn build(
         include_str!("../../../resources/shaders/lights.wgsl"),
         include_str!("../../../resources/shaders/fog.wgsl"),
         include_str!("../../../resources/shaders/model/lighting.wgsl"),
+        include_str!("../../../resources/shaders/emissive_disk.wgsl"),
         include_str!("../../../resources/shaders/model/animated_model.wgsl"),
     );
 
@@ -244,7 +295,16 @@ pub fn build(
         mapped_at_creation: false,
     });
 
+    use wgpu::util::DeviceExt;
+    let eyes = eye_mesh();
+    let eye_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("Boss eye spheres"),
+        contents: bytemuck::cast_slice(&eyes),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
     AnimatedModelResources {
+        eye_vertices,
+        eye_vertex_count: eyes.len() as u32,
         pipeline,
         ao_depth_pipeline,
         instance_buffer,

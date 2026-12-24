@@ -152,6 +152,11 @@
     "wind_fade_duration": 10.0,
     "giant_start_offset_y": -225.0,
     "giant_rise_duration": 16.0,
+    "rise_bias": 0.4,
+    "reach_delay": 0.0,
+    "reach_duration": 10.0,
+    "wave_offset": 0.0,
+    "vocal_fade_duration": 4.1,
     "shake_ramp_duration": 3.0,
     "shake_intensity": 0.240,
     "shake_frequency_hz": 8.179
