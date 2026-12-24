@@ -9,6 +9,7 @@
     "Music": "event:/music",
     "Ambience": "event:/ambience",
     "Wind": "event:/wind",
+    "ThroatSinging": "event:/throat_singing",
     "StartGame": "event:/start_game",
     "StartWave": "event:/start_wave",
     "StopRunning": "event:/stop_running",

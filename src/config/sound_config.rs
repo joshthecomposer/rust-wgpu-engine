@@ -26,6 +26,7 @@ impl Default for SoundConfig {
         sounds.insert(SoundType::Music, "event:/music".to_string());
         sounds.insert(SoundType::Ambience, "event:/ambience".to_string());
         sounds.insert(SoundType::Wind, "event:/wind".to_string());
+        sounds.insert(SoundType::ThroatSinging, "event:/throat_singing".to_string());
         sounds.insert(SoundType::StartGame, "event:/start_game".to_string());
         sounds.insert(SoundType::StartWave, "event:/start_wave".to_string());
         sounds.insert(SoundType::StopRunning, "event:/stop_running".to_string());

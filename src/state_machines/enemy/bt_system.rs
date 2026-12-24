@@ -75,7 +75,7 @@ pub fn update(em: &mut EntityManager, dt: f32) {
                 .is_none_or(|dir| forward.dot(dir) >= 0.97);
             ctx.can_see_player = true;
             ctx.is_in_melee_range = ctx.distance <= 1.15;
-            ctx.is_in_projectile_range = ctx.distance <= 25.0;
+            ctx.is_in_projectile_range = ctx.distance <= 35.0;
             ctx.is_in_aggro_range = true;
             ctx.player_is_attacking = active;
             ctx.player_swing = swing;
