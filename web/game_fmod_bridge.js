@@ -12,6 +12,41 @@
   /** @type {Map<number, object[]>} entity id -> instances (reserved; native path may use later) */
   const active3dByEntity = new Map();
 
+  // Studio creates the event channel group asynchronously after start().
+  const filteredShots = new Map();
+  const filters = new Map();
+
+  function removeFilter(inst) {
+    const dsp = filters.get(inst);
+    if (!dsp) return;
+    const group = {};
+    if (inst.getChannelGroup(group) === 0 && group.val) {
+      group.val.removeDSP(dsp);
+    }
+    dsp.release();
+    filters.delete(inst);
+  }
+
+  function lowPass(inst, amount) {
+    const FMOD = globalThis.__LearnOpenglFmodFMOD;
+    const cutoff = 20000 * Math.pow(0.04, amount);
+    const dsp = filters.get(inst);
+    if (dsp) {
+      dsp.setParameterFloat(FMOD.DSP_LOWPASS_CUTOFF, cutoff);
+      return;
+    }
+    const group = {}, core = {}, out = {};
+    if (inst.getChannelGroup(group) !== 0 || !group.val ||
+        studio.getCoreSystem(core) !== 0 ||
+        core.val.createDSPByType(FMOD.DSP_TYPE_LOWPASS, out) !== 0) return;
+    if (out.val.setParameterFloat(FMOD.DSP_LOWPASS_CUTOFF, cutoff) !== 0 ||
+        group.val.addDSP(0, out.val) !== 0) {
+      out.val.release();
+      return;
+    }
+    filters.set(inst, out.val);
+  }
+
   let pendingConfig = null;
   let runtimeStarting = false;
   let booted = false;
@@ -200,10 +235,30 @@
       return booted && studio !== null;
     },
 
+    stopFilteredShots() {
+      for (const inst of filteredShots.keys()) {
+        removeFilter(inst);
+        inst.stop(STUDIO_STOP_IMMEDIATE);
+        inst.release();
+      }
+      filteredShots.clear();
+    },
+
     update() {
       if (!studio) return;
       try {
         checkFmodResult(studio.update(), "studio.update");
+        const FMOD = globalThis.__LearnOpenglFmodFMOD;
+        for (const [inst, amount] of filteredShots) {
+          const state = {};
+          if (inst.getPlaybackState(state) !== 0 || state.val === FMOD.STUDIO_PLAYBACK_STOPPED) {
+            removeFilter(inst);
+            inst.release();
+            filteredShots.delete(inst);
+          } else if (!filters.has(inst)) {
+            lowPass(inst, amount);
+          }
+        }
       } catch (e) {
         console.warn("[LearnOpenglFmod] update", e);
       }
@@ -265,7 +320,7 @@
      * @param {number} y
      * @param {number} z  already converted to FMOD space from Rust
      */
-    play3d(soundKey, x, y, z, playerStep) {
+    play3d(soundKey, x, y, z, playerStep, amount = 0) {
       if (!studio) return;
       const desc = descriptions.get(soundKey);
       if (!desc) {
@@ -289,8 +344,11 @@
           "player footstep priority"
         );
       }
-      checkFmodResult(inst.start(), "play3d");
-      inst.release();
+      if (amount > 0) inst.setVolume(1 - 0.8 * amount);
+      const result = inst.start();
+      checkFmodResult(result, "play3d");
+      if (result === 0 && amount > 0) filteredShots.set(inst, amount);
+      else inst.release();
     },
 
     /**
@@ -328,6 +386,7 @@
       if (!list) return;
       for (const inst of list) {
         try {
+          removeFilter(inst);
           inst.stop(STUDIO_STOP_IMMEDIATE);
           inst.release();
         } catch (_) {}
@@ -384,7 +443,7 @@
      * @param {number} vy
      * @param {number} vz
      */
-    update3dContinuous(entityId, x, y, z, vx, vy, vz) {
+    update3dContinuous(entityId, x, y, z, vx, vy, vz, amount = 0) {
       const list = active3dByEntity.get(entityId);
       if (!list) return;
       const attrs = make3DAttributes(
@@ -396,6 +455,9 @@
       for (const inst of list) {
         try {
           inst.set3DAttributes(attrs);
+          inst.setVolume(1 - 0.8 * amount);
+          if (amount >= 0.001) lowPass(inst, amount);
+          else removeFilter(inst);
         } catch (e) {
           console.warn("[LearnOpenglFmod] update3dContinuous", e);
         }

@@ -3,6 +3,11 @@ extern crate libc;
 use libc::{c_char, c_int, c_uint, c_void};
 
 pub type FMOD_STUDIO_SYSTEM = *mut c_void;
+pub type FMOD_DSP = *mut c_void;
+pub type FMOD_CHANNELGROUP = *mut c_void;
+pub const FMOD_DSP_TYPE_LOWPASS: c_int = 3;
+pub const FMOD_DSP_LOWPASS_CUTOFF: c_int = 0;
+pub const FMOD_STUDIO_PLAYBACK_STOPPED: c_int = 2;
 pub type FMOD_SYSTEM = *mut c_void;
 pub const FMOD_STUDIO_EVENT_PROPERTY_CHANNELPRIORITY: c_int = 0;
 pub type FMOD_STUDIO_BANK = *mut c_void;
@@ -40,12 +45,37 @@ pub struct FMOD_3D_ATTRIBUTES {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[link(name = "fmod")]
 extern "C" {
+    pub fn FMOD_System_CreateDSPByType(
+        core: FMOD_SYSTEM,
+        kind: c_int,
+        dsp: *mut FMOD_DSP,
+    ) -> FMOD_RESULT;
+    pub fn FMOD_ChannelGroup_AddDSP(
+        group: FMOD_CHANNELGROUP,
+        index: c_int,
+        dsp: FMOD_DSP,
+    ) -> FMOD_RESULT;
+    pub fn FMOD_ChannelGroup_RemoveDSP(group: FMOD_CHANNELGROUP, dsp: FMOD_DSP) -> FMOD_RESULT;
+    pub fn FMOD_DSP_SetParameterFloat(dsp: FMOD_DSP, index: c_int, value: f32) -> FMOD_RESULT;
+    pub fn FMOD_DSP_Release(dsp: FMOD_DSP) -> FMOD_RESULT;
     pub fn FMOD_System_SetSoftwareChannels(system: FMOD_SYSTEM, channels: c_int) -> FMOD_RESULT;
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[link(name = "fmodstudio")]
 extern "C" {
+    pub fn FMOD_Studio_EventInstance_SetVolume(
+        instance: FMOD_STUDIO_EVENTINSTANCE,
+        gain: f32,
+    ) -> FMOD_RESULT;
+    pub fn FMOD_Studio_EventInstance_GetPlaybackState(
+        instance: FMOD_STUDIO_EVENTINSTANCE,
+        state: *mut c_int,
+    ) -> FMOD_RESULT;
+    pub fn FMOD_Studio_EventInstance_GetChannelGroup(
+        instance: FMOD_STUDIO_EVENTINSTANCE,
+        group: *mut FMOD_CHANNELGROUP,
+    ) -> FMOD_RESULT;
     pub fn FMOD_Studio_System_GetCoreSystem(
         system: FMOD_STUDIO_SYSTEM,
         core: *mut FMOD_SYSTEM,

@@ -90,12 +90,14 @@ pub struct ContinuousSound {
     not(target_arch = "wasm32")
 ))]
 pub struct SoundManager {
+    filters: super::filters::Filters,
     pub fmod_system: FMOD_STUDIO_SYSTEM,
     pub sounds: HashMap<SoundType, SoundData>, //The key (String) is the sound_name in the game_config.json
     pub active_sounds: HashMap<SoundType, FMOD_STUDIO_EVENTINSTANCE>,
     pub active_3d_sounds: HashMap<usize, Vec<FMOD_STUDIO_EVENTINSTANCE>>,
     pub master_volume: f32,
 
+    acoustics: super::acoustics::Acoustics,
     last_listener_pos: Option<Vec3>,
     last_entity_sound_pos: HashMap<usize, Vec3>,
 }
@@ -193,11 +195,13 @@ impl SoundManager {
         }
         SoundManager {
             fmod_system,
+            filters: Default::default(),
             sounds,
             master_volume: 1.0,
             active_3d_sounds: HashMap::new(),
             active_sounds: HashMap::new(),
 
+            acoustics: Default::default(),
             last_listener_pos: None,
             last_entity_sound_pos: HashMap::new(),
         }
@@ -211,16 +215,19 @@ impl SoundManager {
         ps: &PhysicsState,
         dt: f32,
     ) {
-        self.set_listener_attributes(camera, attenuation_position(camera, em), dt);
+        let listener = attenuation_position(camera, em);
+        self.acoustics.begin_frame(listener, dt);
+        self.set_listener_attributes(camera, listener, dt);
         let soundcmds = std::mem::take(&mut cmds.sound);
 
         for c in soundcmds {
             match c.kind {
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p, false);
+                    let amount = self.acoustics.trace(ps, p);
+                    self.play_sound_3d(t, &p, false, amount);
                 }
                 SoundKind::PlayerFootstep(p) => {
-                    self.play_sound_3d(SoundType::Footstep, &p, true);
+                    self.play_sound_3d(SoundType::Footstep, &p, true, 0.0);
                 }
                 SoundKind::Sound2d(t) => {
                     self.retrigger_2d(t);
@@ -234,6 +241,7 @@ impl SoundManager {
         self.update_entity_continuous_sounds(em, ps, dt);
 
         self.update_fmod();
+        self.filters.poll(self.fmod_system);
     }
 
     fn update_fmod(&self) {
@@ -292,7 +300,13 @@ impl SoundManager {
         }
     }
 
-    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
+    fn play_sound_3d(
+        &mut self,
+        sound_type: SoundType,
+        position: &Vec3,
+        player_step: bool,
+        amount: f32,
+    ) {
         let sound_data = match self.sounds.get(&sound_type) {
             Some(data) => data,
             None => {
@@ -346,11 +360,18 @@ impl SoundManager {
                 }
             }
 
+            if amount > 0.0 {
+                super::filters::set_gain(instance, amount);
+            }
             let play_result = FMOD_Studio_EventInstance_Start(instance);
             if play_result != 0 {
                 eprintln!("FMOD sound failed to start: {}", play_result);
             }
-            FMOD_Studio_EventInstance_Release(instance);
+            if play_result == 0 && amount > 0.0 {
+                self.filters.track(instance, amount);
+            } else {
+                FMOD_Studio_EventInstance_Release(instance);
+            }
         }
     }
 
@@ -453,8 +474,10 @@ impl SoundManager {
             };
 
             self.last_entity_sound_pos.insert(*eid, trans.position);
+            let amount = self.acoustics.continuous(ps, *eid, trans.position, dt);
 
             for sound in sounds {
+                self.filters.update(self.fmod_system, *sound, amount);
                 let attributes = FMOD_3D_ATTRIBUTES {
                     position: Self::opengl_to_fmod(trans.position),
                     velocity: Self::opengl_to_fmod(velocity),
@@ -524,6 +547,7 @@ impl SoundManager {
     pub fn cleanup_entity_sounds(&mut self, entity_id: usize) {
         if let Some(instances) = self.active_3d_sounds.remove(&entity_id) {
             for instance in instances {
+                self.filters.remove(instance);
                 unsafe {
                     FMOD_Studio_EventInstance_Stop(
                         instance,
@@ -533,6 +557,7 @@ impl SoundManager {
                 }
             }
         }
+        self.acoustics.forget(entity_id);
         self.last_entity_sound_pos.remove(&entity_id);
     }
 
@@ -569,6 +594,7 @@ pub struct SoundManager {
     pub active_3d_sounds: HashMap<usize, Vec<()>>,
     pub master_volume: f32,
 
+    acoustics: super::acoustics::Acoustics,
     last_listener_pos: Option<Vec3>,
     last_entity_sound_pos: HashMap<usize, Vec3>,
 }
@@ -597,6 +623,7 @@ impl SoundManager {
             active_sounds: HashMap::new(),
             active_3d_sounds: HashMap::new(),
             master_volume: config.master_volume,
+            acoustics: Default::default(),
             last_listener_pos: None,
             last_entity_sound_pos: HashMap::new(),
         }
@@ -611,14 +638,17 @@ impl SoundManager {
         dt: f32,
     ) {
         let soundcmds = std::mem::take(&mut cmds.sound);
-        self.set_listener_attributes(camera, attenuation_position(camera, em), dt);
+        let listener = attenuation_position(camera, em);
+        self.acoustics.begin_frame(listener, dt);
+        self.set_listener_attributes(camera, listener, dt);
         for c in soundcmds {
             match c.kind {
                 SoundKind::Sound3d(t, p) => {
-                    self.play_sound_3d(t, &p, false);
+                    let amount = self.acoustics.trace(ps, p);
+                    self.play_sound_3d(t, &p, false, amount);
                 }
                 SoundKind::PlayerFootstep(p) => {
-                    self.play_sound_3d(SoundType::Footstep, &p, true);
+                    self.play_sound_3d(SoundType::Footstep, &p, true, 0.0);
                 }
                 SoundKind::Sound2d(t) => {
                     if web_fmod_bridge::bridge_is_ready() {
@@ -768,6 +798,7 @@ impl SoundManager {
             };
 
             self.last_entity_sound_pos.insert(*eid, trans.position);
+            let amount = self.acoustics.continuous(ps, *eid, trans.position, dt);
 
             let p = Self::opengl_to_fmod_vec(trans.position);
             let v = Self::opengl_to_fmod_vec(velocity);
@@ -781,12 +812,19 @@ impl SoundManager {
                     JsValue::from_f64(f64::from(v.x)),
                     JsValue::from_f64(f64::from(v.y)),
                     JsValue::from_f64(f64::from(v.z)),
+                    JsValue::from_f64(amount.into()),
                 ],
             );
         }
     }
 
-    fn play_sound_3d(&mut self, sound_type: SoundType, position: &Vec3, player_step: bool) {
+    fn play_sound_3d(
+        &mut self,
+        sound_type: SoundType,
+        position: &Vec3,
+        player_step: bool,
+        amount: f32,
+    ) {
         if !self.sounds.contains_key(&sound_type) {
             eprintln!("Sound {} not found", sound_type);
             return;
@@ -804,6 +842,7 @@ impl SoundManager {
                 JsValue::from_f64(f64::from(p.y)),
                 JsValue::from_f64(f64::from(p.z)),
                 JsValue::from_bool(player_step),
+                JsValue::from_f64(amount.into()),
             ],
         );
     }
@@ -832,6 +871,7 @@ impl SoundManager {
     pub fn cleanup_entity_sounds(&mut self, entity_id: usize) {
         web_fmod_bridge::call_bridge("cleanupEntity3d", &[JsValue::from_f64(entity_id as f64)]);
         self.active_3d_sounds.remove(&entity_id);
+        self.acoustics.forget(entity_id);
         self.last_entity_sound_pos.remove(&entity_id);
     }
 
@@ -929,8 +969,14 @@ impl SoundManager {
             any(target_os = "macos", target_os = "windows"),
             not(target_arch = "wasm32")
         ))]
-        self.update_fmod();
+        {
+            self.filters.stop_all();
+            self.update_fmod();
+        }
         #[cfg(all(target_arch = "wasm32", feature = "web_audio"))]
-        web_fmod_bridge::call_bridge("update", &[]);
+        {
+            web_fmod_bridge::call_bridge("stopFilteredShots", &[]);
+            web_fmod_bridge::call_bridge("update", &[]);
+        }
     }
 }
