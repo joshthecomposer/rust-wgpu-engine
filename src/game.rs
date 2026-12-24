@@ -809,9 +809,14 @@ impl Game {
         self.sound.play_sound_2d(SoundType::Ambience);
         if let Some(intro) = &self.intro {
             self.sound.update_wind(intro.wind_gain);
-            // Stop before the sound queue plays StartWave, even while wind fades.
+            // Fade the existing instance as StartWave plays.
             if intro.wave_ready() {
-                self.sound.stop_sound(&SoundType::ThroatSinging);
+                let gain = intro.throat_singing_gain();
+                if gain > 0.0 && !intro.finished {
+                    self.sound.set_2d_gain(&SoundType::ThroatSinging, gain);
+                } else {
+                    self.sound.stop_sound(&SoundType::ThroatSinging);
+                }
             } else if self.phase == GamePhase::Playing {
                 self.sound.play_sound_2d(SoundType::ThroatSinging);
             }

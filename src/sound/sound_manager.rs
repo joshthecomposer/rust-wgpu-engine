@@ -539,8 +539,8 @@ impl SoundManager {
         self.last_entity_sound_pos.remove(&entity_id);
     }
 
-    fn set_wind_gain(&self, gain: f32) {
-        if let Some(&instance) = self.active_sounds.get(&SoundType::Wind) {
+    pub fn set_2d_gain(&self, sound_type: &SoundType, gain: f32) {
+        if let Some(&instance) = self.active_sounds.get(sound_type) {
             unsafe { super::fmod::FMOD_Studio_EventInstance_SetVolume(instance, gain) };
         }
     }
@@ -844,9 +844,15 @@ impl SoundManager {
         self.last_entity_sound_pos.remove(&entity_id);
     }
 
-    fn set_wind_gain(&self, gain: f32) {
-        if self.active_sounds.contains_key(&SoundType::Wind) {
-            web_fmod_bridge::call_bridge("setWindGain", &[JsValue::from_f64(f64::from(gain))]);
+    pub fn set_2d_gain(&self, sound_type: &SoundType, gain: f32) {
+        if self.active_sounds.contains_key(sound_type) {
+            web_fmod_bridge::call_bridge(
+                "set2dGain",
+                &[
+                    JsValue::from_str(&sound_type.to_string()),
+                    JsValue::from_f64(f64::from(gain)),
+                ],
+            );
         }
     }
 
@@ -920,7 +926,7 @@ impl SoundManager {
         self.active_3d_sounds.remove(&entity_id);
     }
 
-    fn set_wind_gain(&self, _gain: f32) {}
+    pub fn set_2d_gain(&self, _sound_type: &SoundType, _gain: f32) {}
 
     pub fn set_master_volume(&mut self, _sound_type: &SoundType) {}
 }
@@ -929,7 +935,7 @@ impl SoundManager {
     pub fn update_wind(&mut self, gain: f32) {
         if gain > 0.0 {
             self.play_sound_2d(SoundType::Wind);
-            self.set_wind_gain(gain);
+            self.set_2d_gain(&SoundType::Wind, gain);
         } else {
             self.stop_sound(&SoundType::Wind);
         }

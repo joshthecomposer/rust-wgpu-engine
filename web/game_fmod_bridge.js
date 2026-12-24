@@ -294,8 +294,8 @@
       inst.release();
     },
 
-    setWindGain(gain) {
-      active2d.get("Wind")?.setVolume(gain);
+    set2dGain(soundType, gain) {
+      active2d.get(soundType)?.setVolume(gain);
     },
 
     /**

@@ -75,6 +75,12 @@ impl EncounterIntro {
         self.reach_elapsed >= giant_reach::FULL_EXTENSION
     }
 
+    pub fn throat_singing_gain(&self) -> f32 {
+        const FADE_SECONDS: f32 = 4.1;
+        let elapsed = self.reach_elapsed - giant_reach::FULL_EXTENSION;
+        smooth((1.0 - elapsed / FADE_SECONDS).clamp(0.0, 1.0))
+    }
+
     pub fn pose_giant(&self, em: &mut crate::entity_manager::EntityManager) {
         if let Some(id) = self.giant {
             if self.reach_elapsed > 0.0 && self.reach_elapsed < giant_reach::DURATION {
