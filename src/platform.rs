@@ -4,8 +4,7 @@ use winit::window::{CursorGrabMode, Window};
 use crate::enums_types::CursorMode;
 
 /// Physical-pixel size of the winit canvas on the web (CSS size × devicePixelRatio).
-/// winit reports a 1×1 `inner_size` for a CSS-sized canvas, so we read the element
-/// directly and size the drawing buffer to match the surface (avoids stretching).
+/// Only measure here. WebGPU sizes the drawing buffer on surface configuration.
 #[cfg(target_arch = "wasm32")]
 pub fn web_canvas_physical_size(window: &Window) -> (u32, u32) {
     use winit::platform::web::WindowExtWebSys;
@@ -19,8 +18,6 @@ pub fn web_canvas_physical_size(window: &Window) -> (u32, u32) {
         if cw > 0 && ch > 0 {
             let pw = (((cw as f64) * dpr).round() as u32).max(1);
             let ph = (((ch as f64) * dpr).round() as u32).max(1);
-            canvas.set_width(pw);
-            canvas.set_height(ph);
             return (pw, ph);
         }
     }

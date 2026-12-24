@@ -54,7 +54,6 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 use winit::{application::ApplicationHandler, event::DeviceEvent};
 
-use winit::dpi::LogicalSize;
 use winit::event_loop::EventLoop;
 use winit::window::Window;
 
@@ -139,6 +138,8 @@ impl ApplicationHandler for App {
                     }
                 }
             }
+            // Web uses the CSS canvas size measured before each redraw.
+            #[cfg(not(target_arch = "wasm32"))]
             WindowEvent::Resized(new_size) => {
                 if let Some(game) = self.game.borrow_mut().as_mut() {
                     game.resize(new_size.width, new_size.height);
@@ -164,16 +165,18 @@ impl ApplicationHandler for App {
 
         let mut window_attrs = Window::default_attributes()
             .with_title("best dang game")
-            .with_inner_size(LogicalSize::new(
-                config.win_width as u32,
-                config.win_height as u32,
-            ))
             .with_resizable(true);
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use winit::{dpi::PhysicalSize, window::Fullscreen};
+            use winit::dpi::{LogicalSize, PhysicalSize};
+            use winit::window::Fullscreen;
 
+            // On web, an explicit inner size would override the responsive canvas CSS.
+            window_attrs = window_attrs.with_inner_size(LogicalSize::new(
+                config.win_width as u32,
+                config.win_height as u32,
+            ));
             let fullscreen = match config.window_mode.as_str() {
                 "Fullscreen" => {
                     let monitor = event_loop.primary_monitor();
@@ -210,10 +213,13 @@ impl ApplicationHandler for App {
 
         self.window = Some(Arc::clone(&window));
 
-        let inner = window.inner_size();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (width, height): (u32, u32) = window.inner_size().into();
+        #[cfg(target_arch = "wasm32")]
+        let (width, height) = crate::platform::web_canvas_physical_size(&window);
         let platform = Platform {
-            fb_width: inner.width.max(1),
-            fb_height: inner.height.max(1),
+            fb_width: width.max(1),
+            fb_height: height.max(1),
             window: Some(Arc::clone(&window)),
         };
 
