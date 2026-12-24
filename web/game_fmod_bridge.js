@@ -255,6 +255,7 @@
       const out = {};
       if (desc.createInstance(out) !== 0) return;
       const inst = out.val;
+      if (soundKey === "Wind") inst.setVolume(0);
       if (inst.start() !== 0) return;
       active2d.set(soundKey, inst);
     },
@@ -291,6 +292,10 @@
       }
       checkFmodResult(inst.start(), "play3d");
       inst.release();
+    },
+
+    setWindGain(gain) {
+      active2d.get("Wind")?.setVolume(gain);
     },
 
     /**

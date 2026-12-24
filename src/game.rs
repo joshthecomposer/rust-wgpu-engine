@@ -1,5 +1,6 @@
 #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
 use std::path::Path;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -55,6 +56,7 @@ pub struct Game {
     sound: SoundManager,
     pub input: InputState,
     phase: GamePhase,
+    intro: Option<crate::encounter_intro::EncounterIntro>,
     paused: bool,
     cursor_mode: CursorMode,
     message_queue: MessageQueue,
@@ -140,6 +142,13 @@ impl Game {
         let mut font_system = FontSystem::new();
 
         let mut title_menu = load_view("resources/ui/title_menu.ron").expect("load title menu");
+        // Browser tabs are closed by the user, outside the game.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(menu) = title_menu.find_widget_mut("title_menu").and_then(|widget| {
+            widget.as_any_mut().downcast_mut::<crate::ui::game_new::widgets::Column>()
+        }) {
+            menu.children.retain(|child| !matches!(child.id(), Some("close_gap" | "btn_close_game")));
+        }
         title_menu.set_screen_size(platform.fb_width as f32, platform.fb_height as f32);
 
         let mut pause_menu = PauseMenuView::new(&mut font_system);
@@ -168,6 +177,7 @@ impl Game {
             sound,
             input: InputState::new(),
             phase: GamePhase::Title,
+            intro: None,
             paused: false,
             cursor_mode: CursorMode::Hidden,
             message_queue: MessageQueue::new(),
@@ -278,7 +288,7 @@ impl Game {
         self.game_hud.set_screen_size(width as f32, height as f32);
     }
 
-    pub fn tick(&mut self, now_seconds: f32) {
+    pub fn tick(&mut self, now_seconds: f32) -> ControlFlow<()> {
         self.time.begin_frame(now_seconds);
 
         // Web: winit doesn't deliver reliable `Resized` events for a CSS-sized
@@ -302,19 +312,22 @@ impl Game {
                 messages: &mut self.message_queue,
             };
             self.title_menu.update(&mut ctx);
-            let play = ctx.is_click_start()
-                && self
-                    .title_menu
-                    .find_widget_mut("btn_play")
-                    .is_some_and(|button| button.rect().contains(ctx.mouse_pos()));
+            let mut clicked = |id: &str| {
+                ctx.is_click_start()
+                    && self.title_menu.find_widget_mut(id)
+                        .is_some_and(|button| button.rect().contains(ctx.mouse_pos()))
+            };
+            if clicked("btn_close_game") {
+                return ControlFlow::Break(());
+            }
+            let play = clicked("btn_play");
             self.render();
             self.input.update_ui();
             if play {
-                self.command_buffer.sound2d(SoundType::StartGame);
                 self.input = InputState::new();
                 self.enter_world();
             }
-            return;
+            return ControlFlow::Continue(());
         }
 
         // Mouse lock / cursor mode
@@ -381,13 +394,31 @@ impl Game {
                     &mut self.command_buffer,
                     self.config.physics.corpse_lifetime_seconds,
                 );
+                if self.phase == GamePhase::Playing {
+                    if let Some(intro) = &mut self.intro {
+                        let was_ready = intro.wave_ready();
+                        intro.update(
+                            &mut self.world,
+                            &mut self.physics,
+                            &self.config.encounter_intro,
+                            self.time.fixed_dt,
+                        );
+                        if !was_ready && intro.wave_ready() {
+                            // The hand gesture replaces only the first wave's countdown.
+                            let waves = &mut self.world.spawn_manager;
+                            waves.next_round_accumulator = waves.next_round_ttl;
+                        }
+                    }
+                }
                 self.world.spawn_manager.update(
                     &mut self.world.ecs,
                     &self.assets,
                     &mut self.physics,
                     &mut self.command_buffer,
                     self.time.fixed_dt,
-                    self.phase == GamePhase::Playing && self.config.spawn_system_enabled,
+                    self.phase == GamePhase::Playing
+                        && self.intro.as_ref().is_none_or(|intro| intro.wave_ready())
+                        && self.config.spawn_system_enabled,
                 );
 
                 items::update(&mut self.world.ecs, &mut self.physics);
@@ -405,6 +436,10 @@ impl Game {
                     aim_pitch,
                     self.time.fixed_dt,
                 );
+
+                if let Some(intro) = &self.intro {
+                    intro.pose_giant(&mut self.world.ecs);
+                }
 
                 crate::state_machines::enemy::crawler::update(
                     &mut self.world.ecs,
@@ -517,6 +552,7 @@ impl Game {
         }
 
         self.input.update_ui();
+        ControlFlow::Continue(())
     }
 
     pub fn is_playing(&self) -> bool {
@@ -740,6 +776,11 @@ impl Game {
         self.phase = if self.world.ecs.player_main_hand_weapon().is_some() {
             GamePhase::Playing
         } else {
+            self.intro = Some(crate::encounter_intro::EncounterIntro::prepare(
+                &mut self.world,
+                &mut self.physics,
+                &self.config.encounter_intro,
+            ));
             GamePhase::WeaponRoom
         };
     }
@@ -748,6 +789,7 @@ impl Game {
         let mut physics = PhysicsState::new();
         let mut world = World::new(&self.assets, &mut physics, &self.config);
         world.lights.set_daylight(self.world.lights.is_day());
+        self.intro = None;
         self.sound.stop_world_sounds();
         self.world = world;
         self.physics = physics;
@@ -765,7 +807,12 @@ impl Game {
         );
         // The web audio bridge may become ready after entering the world.
         self.sound.play_sound_2d(SoundType::Ambience);
-        self.sound.play_sound_2d(SoundType::Wind);
+        if let Some(intro) = &self.intro {
+            self.sound.update_wind(intro.wind_gain);
+            if intro.finished {
+                self.intro = None;
+            }
+        }
         self.sound.update(
             &self.world.camera,
             &mut self.command_buffer,
@@ -773,14 +820,10 @@ impl Game {
             &self.physics,
             self.time.dt,
         );
+        let lights = &mut self.world.lights;
+        let fog = lights.active_fog();
         if !self.paused {
-            self.world.lights.advance_time(self.time.dt);
-            let lights = &self.world.lights;
-            let fog = if lights.is_day() {
-                lights.day_fog
-            } else {
-                lights.night_fog
-            };
+            lights.advance_time(self.time.dt);
             self.world.particles.mist.update(
                 self.time.dt,
                 self.world.camera.position,
@@ -795,6 +838,7 @@ impl Game {
             &mut self.command_buffer,
             &self.world.ecs,
             self.world.camera.position,
+            fog.wind_velocity(),
         );
 
         if UI_ENABLED {
@@ -976,6 +1020,7 @@ impl Game {
                 self.time.dt,
                 &mut self.world.lights,
                 &mut self.renderer.ao_config,
+                &mut self.config.encounter_intro,
                 &self.config_path,
                 &mut self.sound,
                 &self.world.camera,
@@ -997,8 +1042,21 @@ impl Game {
         self.config.day_fog = self.world.lights.day_fog;
         let custom_ui = &self.custom_ui_renderer;
 
+        let shaken_camera = self.intro.as_ref().and_then(|intro| {
+            intro.render_camera(
+                &self.world.camera,
+                &self.config.encounter_intro,
+                (1.0 - self.time.alpha) * self.time.fixed_dt,
+            )
+        });
+        let render_camera = shaken_camera.as_ref().unwrap_or(&self.world.camera);
+        #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
+        let render_camera = prepared_imgui
+            .as_ref()
+            .and_then(|frame| frame.preview_camera.as_ref())
+            .unwrap_or(render_camera);
         self.renderer.render_world_with_overlay(
-            &self.world.camera,
+            render_camera,
             &self.world.ecs,
             &self.assets,
             self.time.alpha,
@@ -1032,7 +1090,7 @@ impl Game {
                     }
                     custom_ui.render(&mut rpass);
                     #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
-                    if let Some(prepared_imgui) = prepared_imgui {
+                    if let Some(prepared_imgui) = &prepared_imgui {
                         if let Err(err) = prepared_imgui.render(&mut rpass) {
                             eprintln!("imgui render failed: {err}");
                         }

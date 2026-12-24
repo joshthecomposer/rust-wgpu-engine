@@ -172,6 +172,8 @@ pub struct Lights {
     pub fog_offsets: glam::Vec4,
     pub dir_light: DirLight,
     pub material: MaterialLighting,
+    // Runtime direction, peak speed and blend weight. Keep editor presets intact.
+    pub gust: Option<(glam::Vec2, f32, f32)>,
     pub night_fog: FogConfig,
     pub day_fog: FogConfig,
     pub disk: SkyDiskConfig,
@@ -194,6 +196,7 @@ impl Lights {
             fog_offsets: glam::Vec4::ZERO,
             dir_light: DirLight::default_white(),
             material: MaterialLighting::default(),
+            gust: None,
             night_fog: FogConfig::default(),
             day_fog: FogConfig::daylight(),
             disk: Default::default(),
@@ -212,9 +215,21 @@ impl Lights {
         self.daylight
     }
 
+    pub fn active_fog(&self) -> FogConfig {
+        let mut fog = if self.daylight { self.day_fog } else { self.night_fog };
+        if let Some((direction, peak, weight)) = self.gust {
+            if direction != glam::Vec2::ZERO {
+                fog.wind_direction = direction;
+            }
+            fog.wind_speed += (peak - fog.wind_speed) * weight;
+            fog.drift_fraction += (1.0 - fog.drift_fraction) * weight;
+        }
+        fog
+    }
+
     pub fn advance_time(&mut self, dt: f32) {
         self.elapsed_seconds += f64::from(dt);
-        let fog = if self.daylight { self.day_fog } else { self.night_fog };
+        let fog = self.active_fog();
         // Vegetation follows world-space travel independently of the fog noise scale.
         let displacement = fog.wind_velocity() * dt;
         self.wind_offset = (self.wind_offset + displacement)

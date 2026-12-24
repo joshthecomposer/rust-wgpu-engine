@@ -1,4 +1,5 @@
 pub mod ability_editor;
+mod camera_shake;
 mod enemy_debug;
 pub mod entity_editor;
 pub mod imgui_manager;

@@ -242,7 +242,7 @@ impl ParticleSystem {
         }
     }
 
-    fn update_placements(&mut self, em: &EntityManager, camera: Vec3, dt: f32) {
+    fn update_placements(&mut self, em: &EntityManager, camera: Vec3, dt: f32, wind: Vec3) {
         let placements = &em.serializable_world_data.emitters;
         self.placed.resize_with(placements.len(), || None);
         for (slot, placement) in self.placed.iter_mut().zip(placements) {
@@ -266,7 +266,7 @@ impl ParticleSystem {
                     .map(|t| t.position),
             };
             if let Some(anchor) = anchor {
-                Self::update_placement(slot, def, anchor + placement.offset, dt);
+                Self::update_placement(slot, def, anchor + placement.offset, dt, wind);
             } else {
                 *slot = None;
             }
@@ -278,6 +278,7 @@ impl ParticleSystem {
         def: &EmitterBlackboard,
         origin: Vec3,
         dt: f32,
+        wind: Vec3,
     ) {
         if def.pps == Some(0) {
             *slot = None;
@@ -288,12 +289,20 @@ impl ParticleSystem {
             e.origin = origin;
             e.pps = def.pps;
             e.has_bloom = def.has_bloom;
-            Self::update_emitter(e, dt, def, origin, None);
+            Self::update_emitter(e, dt, def, origin, None, wind);
         }
     }
 
-    pub fn update(&mut self, dt: f32, cmds: &mut CommandBuffer, em: &EntityManager, camera: Vec3) {
-        self.update_placements(em, camera, dt);
+    pub fn update(
+        &mut self,
+        dt: f32,
+        cmds: &mut CommandBuffer,
+        em: &EntityManager,
+        camera: Vec3,
+        wind: glam::Vec2,
+    ) {
+        let wind = vec3(wind.x, 0.0, wind.y);
+        self.update_placements(em, camera, dt, wind);
         // ==========================
         // evaluate commands
         // ==========================
@@ -389,13 +398,13 @@ impl ParticleSystem {
                     e.pps = None;
                 }
             }
-            Self::update_emitter(e, dt, &ed.one_shot_data[&e.name], previous, previous_base);
+            Self::update_emitter(e, dt, &ed.one_shot_data[&e.name], previous, previous_base, wind);
         }
         self.emitters.retain(|e| e.alive);
 
         for se in self.staged_emitters.iter_mut() {
             let origin = se.emitter.origin;
-            Self::update_emitter(&mut se.emitter, dt, &se.definition, origin, None);
+            Self::update_emitter(&mut se.emitter, dt, &se.definition, origin, None, wind);
         }
         self.staged_emitters.retain(|se| se.emitter.alive);
     }
@@ -406,7 +415,9 @@ impl ParticleSystem {
         def: &EmitterBlackboard,
         previous: Vec3,
         previous_base: Option<Vec3>,
+        wind: Vec3,
     ) {
+        let drift = wind * def.options.wind_response;
         let gravity = Vec3::new(0.0, emitter.gravity, 0.0);
         emitter.options = def.options;
         if let Some(pps) = emitter.pps {
@@ -459,7 +470,7 @@ impl ParticleSystem {
             } else {
                 emitter.times_alive[i] += dt;
                 emitter.velocities[i] += gravity * dt;
-                emitter.positions[i] += emitter.velocities[i] * dt;
+                emitter.positions[i] += (emitter.velocities[i] + drift) * dt;
                 let options = emitter.options;
                 let p = &mut emitter.positions[i];
                 if options.turbulence != 0.0 {
@@ -688,11 +699,11 @@ fn moving_emission_origin_preserves_prewarmed_particles() {
         ..Default::default()
     };
     let mut slot = None;
-    ParticleSystem::update_placement(&mut slot, &def, Vec3::ZERO, 0.0);
+    ParticleSystem::update_placement(&mut slot, &def, Vec3::ZERO, 0.0, Vec3::ZERO);
     let e = slot.as_ref().unwrap();
     assert_eq!(e.times_alive, [0.0, 0.25, 0.5, 0.75]);
     let positions = e.positions.clone();
-    ParticleSystem::update_placement(&mut slot, &def, Vec3::ONE, 0.0);
+    ParticleSystem::update_placement(&mut slot, &def, Vec3::ONE, 0.0, Vec3::ZERO);
     let e = slot.unwrap();
     assert_eq!(e.origin, Vec3::ONE);
     assert_eq!(e.positions, positions);

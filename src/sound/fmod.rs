@@ -46,6 +46,10 @@ extern "C" {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[link(name = "fmodstudio")]
 extern "C" {
+    pub fn FMOD_Studio_EventInstance_SetVolume(
+        instance: FMOD_STUDIO_EVENTINSTANCE,
+        gain: f32,
+    ) -> FMOD_RESULT;
     pub fn FMOD_Studio_System_GetCoreSystem(
         system: FMOD_STUDIO_SYSTEM,
         core: *mut FMOD_SYSTEM,

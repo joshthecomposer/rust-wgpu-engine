@@ -7,6 +7,7 @@ mod damage_resolution_system;
 mod debug;
 mod entity_manager;
 mod enums_types;
+mod encounter_intro;
 mod game;
 mod grass;
 mod input;
@@ -132,7 +133,9 @@ impl ApplicationHandler for App {
                 if self.window.as_ref().is_some_and(|w| w.id() == window_id) {
                     if let Some(game) = self.game.borrow_mut().as_mut() {
                         let now = self.start.elapsed_secs();
-                        game.tick(now);
+                        if game.tick(now).is_break() {
+                            event_loop.exit();
+                        }
                     }
                 }
             }

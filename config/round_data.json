@@ -3,11 +3,12 @@
   "next_round_accumulator": 0.0,
   "rounds": [
     {
-      "amount": 1,
-      "unarmed": ["BloodsacCrawler"],
+      "amount": 2,
+      "unarmed_comment": ["BloodsacCrawler"],
       "health_override_COMMENT": 10000.0,
       "weapons": [
-        "FireStaff"
+        "FireStaff",
+        "OrcSword"
       ]
     },
     {

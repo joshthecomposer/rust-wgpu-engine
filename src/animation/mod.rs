@@ -8,4 +8,5 @@ pub mod model;
 pub mod skellington;
 pub mod foot_ik;
 pub mod humanoid;
+pub mod giant_reach;
 mod two_bone_ik;

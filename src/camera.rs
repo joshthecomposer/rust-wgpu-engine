@@ -64,11 +64,7 @@ impl CameraUniform {
         lights: &crate::lights::Lights,
         has_points: bool,
     ) {
-        let fog = if lights.is_day() {
-            lights.day_fog
-        } else {
-            lights.night_fog
-        };
+        let fog = lights.active_fog();
         let light = &lights.dir_light;
         self.eye_start = eye.extend(fog.start_distance.max(0.0));
         self.fog_color_density = fog.color.extend(fog.density.max(0.0));
@@ -135,6 +131,7 @@ pub struct CamMoveBasis {
     pub right_flat: glam::Vec3,
 }
 
+#[derive(Clone)]
 pub struct Camera {
     pub yaw: f64,
     pub pitch: f64,

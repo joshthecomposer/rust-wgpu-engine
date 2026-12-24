@@ -136,7 +136,7 @@ impl Default for FogConfig {
             noise_scale: 0.12,
             detail_strength: 0.35,
             wind_direction: glam::vec2(1.0, 0.35),
-            wind_speed: 48.0,
+            wind_speed: 4.0,
             wind_enabled: true,
             turbulence: 0.3,
             rolling_density: 0.0,
@@ -177,7 +177,7 @@ impl FogConfig {
 
     #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
     pub fn save_presets(path: &str, night: Self, day: Self) -> std::io::Result<()> {
-        GameConfig::save_fields(path, &[
+        GameConfig::save_fields(path, None, &[
             ("fog", serde_json::to_value(night)?),
             ("day_fog", serde_json::to_value(day)?),
         ])
@@ -187,10 +187,24 @@ impl FogConfig {
 #[cfg(all(feature = "editor_ui", not(target_arch = "wasm32")))]
 impl GameConfig {
     pub fn save_material_lighting(path: &str, material: MaterialLighting) -> std::io::Result<()> {
-        Self::save_fields(path, &[("material_lighting", serde_json::to_value(material)?)])
+        Self::save_fields(path, None, &[("material_lighting", serde_json::to_value(material)?)])
     }
 
-    fn save_fields(path: &str, fields: &[(&str, serde_json::Value)]) -> std::io::Result<()> {
+    pub fn save_camera_shake(
+        path: &str,
+        intro: &crate::encounter_intro::IntroConfig,
+    ) -> std::io::Result<()> {
+        Self::save_fields(path, Some("encounter_intro"), &[
+            ("shake_intensity", serde_json::to_value(intro.shake_intensity)?),
+            ("shake_frequency_hz", serde_json::to_value(intro.shake_frequency_hz)?),
+        ])
+    }
+
+    fn save_fields(
+        path: &str,
+        section: Option<&str>,
+        fields: &[(&str, serde_json::Value)],
+    ) -> std::io::Result<()> {
         use std::{fs, io, path::Path};
 
         // Merge into the latest file so other settings edited on disk survive.
@@ -198,6 +212,16 @@ impl GameConfig {
         let settings = data.as_object_mut().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "Expected a game config object")
         })?;
+        let settings = match section {
+            Some(key) => settings
+                .entry(key)
+                .or_insert_with(|| serde_json::json!({}))
+                .as_object_mut()
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, format!("Expected an object for {key}"))
+                })?,
+            None => settings,
+        };
         for (key, value) in fields {
             settings.insert((*key).into(), value.clone());
         }
@@ -327,6 +351,8 @@ pub struct GameConfig {
     pub msaa_level: i32,
     pub fxaa_level: FxaaLevels,
     pub font_family: String,
+    #[serde(default)]
+    pub encounter_intro: crate::encounter_intro::IntroConfig,
     pub spawn_system_enabled: bool,
     #[serde(default)]
     pub webgl_compatibility_mode: bool,
@@ -359,6 +385,7 @@ impl Default for GameConfig {
             msaa_level: 16,
             fxaa_level: FxaaLevels::Off,
             font_family: "Weiholmir".to_string(),
+            encounter_intro: Default::default(),
             spawn_system_enabled: true,
             webgl_compatibility_mode: false,
         }

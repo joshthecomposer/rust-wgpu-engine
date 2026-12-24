@@ -141,6 +141,8 @@ pub struct EntityManager {
     pub serializable_world_data: WorldData,
     pub weapon_anim_map: WeaponAnimMapHelper,
 
+    // Preserve the authored position when saving during the reveal.
+    pub giant_home: Option<(usize, Vec3)>,
     pub current_round_enemies: Vec<usize>,
     pub animation_to_damage_volume: HashMap<AnimationType, DamageVolumeHelper>,
 }
@@ -233,6 +235,7 @@ impl EntityManager {
             ),
             serializable_world_data: wd,
             weapon_anim_map,
+            giant_home: None,
             current_round_enemies: Vec::new(),
             animation_to_damage_volume: HashMap::new(),
         }
@@ -1674,7 +1677,8 @@ impl EntityManager {
             let instance = EntityInstance {
                 entity_type: etype.value().clone(),
                 faction,
-                position: self.transforms.get(id).unwrap().position,
+                position: self.giant_home.filter(|(giant, _)| *giant == id)
+                    .map_or_else(|| self.transforms.get(id).unwrap().position, |(_, home)| home),
                 rotation: self.transforms.get(id).unwrap().rotation,
                 weapons,
                 base_speed: self.base_speeds.get(id).copied(),

@@ -499,6 +499,9 @@ impl SoundManager {
                 eprintln!("Failed to create event instance: {}", create_result);
                 return;
             }
+            if sound_type == SoundType::Wind {
+                super::fmod::FMOD_Studio_EventInstance_SetVolume(instance, 0.0);
+            }
             let play_result = FMOD_Studio_EventInstance_Start(instance);
             if play_result != 0 {
                 eprintln!("FMOD sound failed to start: {}", play_result);
@@ -534,6 +537,12 @@ impl SoundManager {
             }
         }
         self.last_entity_sound_pos.remove(&entity_id);
+    }
+
+    fn set_wind_gain(&self, gain: f32) {
+        if let Some(&instance) = self.active_sounds.get(&SoundType::Wind) {
+            unsafe { super::fmod::FMOD_Studio_EventInstance_SetVolume(instance, gain) };
+        }
     }
 
     pub fn set_master_volume(&mut self, sound_type: &SoundType) {
@@ -835,6 +844,12 @@ impl SoundManager {
         self.last_entity_sound_pos.remove(&entity_id);
     }
 
+    fn set_wind_gain(&self, gain: f32) {
+        if self.active_sounds.contains_key(&SoundType::Wind) {
+            web_fmod_bridge::call_bridge("setWindGain", &[JsValue::from_f64(f64::from(gain))]);
+        }
+    }
+
     pub fn set_master_volume(&mut self, sound_type: &SoundType) {
         if !web_fmod_bridge::bridge_is_ready() {
             return;
@@ -905,10 +920,21 @@ impl SoundManager {
         self.active_3d_sounds.remove(&entity_id);
     }
 
+    fn set_wind_gain(&self, _gain: f32) {}
+
     pub fn set_master_volume(&mut self, _sound_type: &SoundType) {}
 }
 
 impl SoundManager {
+    pub fn update_wind(&mut self, gain: f32) {
+        if gain > 0.0 {
+            self.play_sound_2d(SoundType::Wind);
+            self.set_wind_gain(gain);
+        } else {
+            self.stop_sound(&SoundType::Wind);
+        }
+    }
+
     // Keep cues stoppable on quit, but release the previous instance before replay.
     fn retrigger_2d(&mut self, sound_type: SoundType) {
         self.stop_sound(&sound_type);

@@ -49,7 +49,7 @@ impl StaticModelResources {
         let stride = size_of::<InstanceUniform>() as wgpu::BufferAddress;
         let mut nearby: [Vec<InstanceUniform>; MAX_POINT_SHADOWS] = Default::default();
 
-        let fog = if lights.is_day() { lights.day_fog } else { lights.night_fog };
+        let fog = lights.active_fog();
         let velocity = fog.wind_velocity();
         let wind = velocity / (3.0 + velocity.length());
 

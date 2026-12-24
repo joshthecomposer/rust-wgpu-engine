@@ -34,9 +34,11 @@ pub struct ImguiManager {
     pub weapon_pool_editor: WeaponPoolEditor,
     pub _player_data: PlayerData,
     enemy_debug: EnemyDebug,
+    camera_shake: super::camera_shake::CameraShakeEditor,
 }
 
 pub struct PreparedImguiRender<'a> {
+    pub preview_camera: Option<Camera>,
     renderer: &'a imgui_wgpu::Renderer,
     draw_data: &'a imgui::DrawData,
     render_data: RenderData,
@@ -88,6 +90,7 @@ impl ImguiManager {
             weapon_pool_editor: WeaponPoolEditor::default(),
             _player_data: PlayerData {},
             enemy_debug: EnemyDebug::default(),
+            camera_shake: Default::default(),
         }
     }
 
@@ -197,6 +200,7 @@ impl ImguiManager {
         delta: f32,
         lm: &mut Lights,
         ao: &mut crate::config::game_config::AmbientOcclusionConfig,
+        intro: &mut crate::encounter_intro::IntroConfig,
         config_path: &str,
         sm: &mut SoundManager,
         camera: &Camera,
@@ -215,6 +219,7 @@ impl ImguiManager {
             io.delta_time = delta;
         }
 
+        let mut preview_camera = None;
         {
             let ui = self.imgui.frame();
 
@@ -238,6 +243,7 @@ impl ImguiManager {
                 input.ray_just_hit = false;
                 self.ability_editor.draw(ui, em, &[width, height]);
                 self.weapon_pool_editor.draw(ui, em, &[width, height]);
+                preview_camera = self.camera_shake.draw(ui, camera, intro, config_path);
             }
             self.enemy_debug.draw(ui, em, width);
         }
@@ -247,6 +253,7 @@ impl ImguiManager {
         if draw_data.total_vtx_count > 0 {
             let render_data = self.renderer.prepare(draw_data, None, queue, device);
             Some(PreparedImguiRender {
+                preview_camera,
                 renderer: &self.renderer,
                 draw_data,
                 render_data,
